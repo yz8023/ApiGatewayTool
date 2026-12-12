@@ -1,7 +1,5 @@
 build/
-.gradle/
-*.iml
-.idea/
-.DS_Store
-local.properties
-tests/tmp/
+tools/humantest/deps/
+tools/humantest/out/
+tools/humantest/tmp/
+*.apk.idsig

@@ -27,6 +27,7 @@
             android:layout_height="40dp"
             android:layout_weight="1"
             android:text="读剪贴板"
+            android:background="@drawable/bg_btn_outline"
             style="@style/Btn.Text" />
 
         <TextView
@@ -36,6 +37,7 @@
             android:layout_weight="1"
             android:layout_marginLeft="6dp"
             android:text="选择文件"
+            android:background="@drawable/bg_btn_outline"
             style="@style/Btn.Text" />
 
         <TextView

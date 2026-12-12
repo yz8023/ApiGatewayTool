@@ -117,8 +117,6 @@ public class MainActivity extends Activity {
         segModels.setOnClickListener(v -> setTab(TAB_MODELS));
 
         findViewById(R.id.btn_help).setOnClickListener(v -> showHelp());
-        findViewById(R.id.btn_export).setOnClickListener(v -> ExportSheet.show(this));
-        findViewById(R.id.btn_settings).setOnClickListener(v -> showSettings());
         findViewById(R.id.btn_more).setOnClickListener(v -> showOverflow());
         findViewById(R.id.btn_stop).setOnClickListener(v -> { if (busy) Engine.cancel(); });
         findViewById(R.id.btn_sort).setOnClickListener(v -> cycleSort());
@@ -573,7 +571,7 @@ public class MainActivity extends Activity {
         t.setCompoundDrawablesWithIntrinsicBounds(iconRes, 0, 0, 0);
         t.setCompoundDrawablePadding(U.dp(this, 5));
         t.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(U.PRIMARY));
-        t.setBackgroundResource(R.drawable.bg_ripple_round);
+        t.setBackgroundResource(R.drawable.bg_btn_outline);
         t.setPadding(U.dp(this, 8), U.dp(this, 8), U.dp(this, 8), U.dp(this, 8));
         t.setClickable(true);
         t.setOnClickListener(cb);
@@ -980,6 +978,10 @@ public class MainActivity extends Activity {
 
         box.addView(textSmall("超时（秒）"));
         final EditText to = DialogX.field(this, "6", String.valueOf(App.store.settings.timeoutSec), false);
+        LinearLayout.LayoutParams toLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, U.dp(this, 52));
+        toLp.topMargin = U.dp(this, 6);
+        to.setLayoutParams(toLp);
         to.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         box.addView(to, U.lpm(this, -1, -2, 4));
 
@@ -1015,14 +1017,14 @@ public class MainActivity extends Activity {
     }
 
     private void showHelp() {
-        String help = "① 导入\n点右下角「导入」自动读剪贴板，粘贴任意内容；长按「导入」从手机选文件；"
+        String help = "一、导入\n点右下角「导入」自动读剪贴板，粘贴任意内容；长按「导入」从手机选文件；"
                 + "其它 app 里选中文本也可以直接分享过来。\n"
                 + "指向同一个域名的密钥会自动归到一组，已存在的网关会追加密钥而不是重复创建。\n\n"
-                + "② 检测\n点分组标题右侧「全测」可只测某一组；密钥行的闪电图标可单独重测。\n"
+                + "二、检测\n点分组标题右侧「全测」可只测某一组；密钥行的闪电图标可单独重测。\n"
                 + "绿=可用，黄=受限（限流/额度/协议不同），红=失效。会自动适配 chat / responses / anthropic 协议。\n\n"
-                + "③ 视图\n顶部「密钥 / 模型」分段切换；筛选 chip 过滤状态；眼睛图标切换密钥明文/打码；"
+                + "三、视图\n顶部「密钥 / 模型」分段切换；筛选 chip 过滤状态；眼睛图标切换密钥明文/打码；"
                 + "排序图标循环切换可用率 / 延迟 / 名称。\n\n"
-                + "④ 导出\n底部导航「导出」，9 种格式点一下即复制，也可存成文件或分享。";
+                + "四、导出\n底部导航「导出」，9 种格式点一下即复制，也可存成文件或分享。";
         DialogX.message(this, "使用指南", help, "开始用");
     }
 }

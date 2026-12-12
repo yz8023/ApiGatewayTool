@@ -101,7 +101,10 @@ public class DialogX {
         et.setHintTextColor(U.TEXT3);
         et.setTextSize(13.5f);
         et.setBackgroundResource(R.drawable.bg_input);
-        et.setPadding(U.dp(a, 14), U.dp(a, 11), U.dp(a, 14), U.dp(a, 11));
+        // 有内边距背景时要补足够的默认间距，否则文字会贴在边框上被裁
+        et.setPadding(U.dp(a, 14), U.dp(a, 14), U.dp(a, 14), U.dp(a, 14));
+        et.setGravity(Gravity.CENTER_VERTICAL);
+        et.setMinHeight(U.dp(a, 48));
         if (multi) {
             et.setSingleLine(false);
             et.setMinLines(4);

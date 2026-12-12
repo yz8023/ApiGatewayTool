@@ -4,12 +4,12 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:layout_marginTop="6dp"
+    android:layout_marginTop="5dp"
     android:background="@drawable/bg_key_row"
     android:paddingLeft="12dp"
     android:paddingRight="2dp"
-    android:paddingTop="10dp"
-    android:paddingBottom="10dp">
+    android:paddingTop="9dp"
+    android:paddingBottom="9dp">
 
     <View
         android:id="@+id/dot"

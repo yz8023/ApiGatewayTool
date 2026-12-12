@@ -1,13 +1,26 @@
-# 网关密钥管家 v2.2（Android）
+# 网关密钥管家 v2.3（Android）
 
 批量检测 / 管理 AI 网关（中转站）的 API 密钥：粘贴任意文本自动识别网关与密钥、按地址自动归组、
 一键并发探活、9 种格式一键导出到其它 app。
 
-* 安装包：**`GatewayKeyManager-v2.2.apk`**（298 KB，Android 7.0+，已签名，含 OkHttp）
+* 安装包：**`GatewayKeyManager-v2.3.apk`**（298 KB，Android 7.0+，已签名，含 OkHttp）
 * Release：<https://github.com/yz8023/ApiGatewayTool/releases/latest>
 * 源码：`src/`，纯 Java + XML 布局，无 Gradle，**6 秒命令行出包**
 
 ---
+
+## v2.3：界面问题已修复并被自动化测试验证
+
+上一版反馈「界面显示不完全、功能点击不切换」，根因已定位：
+
+* **图标渲染成白方块**——Material 图标文件里带了一条 `M0 0h24v24H0z` 的占位路径，
+  填充色是白色，于是整块 24×24 被填满，按钮变成白方块并遮住文字（真机上一样会出现）。
+* **筛选行溢出**——chip 行 + 两个图标按钮总宽超出屏幕，「未检测」被裁、按钮跑出屏外。
+* **导出面板过高**——底部「保存备份 / 分享」被挤出可视区域。
+
+现在用 Robolectric 在 JVM 里跑真机同样的 measure/layout/click/render 流程自测：
+11 个 UI 测试全部通过，并把界面渲染成 PNG 逐张检查（`humantest/shots/`）。
+测试源码随 Release 源码包一起发布，`bash humantest/run.sh` 可复现。
 
 ## v2.2 修了什么（重要）
 
@@ -89,7 +102,7 @@ schema / 图片 / 仓库等噪声链接自动剔除。
 
 ## 安装
 
-1. 下载 `GatewayKeyManager-v2.2.apk` 传到手机
+1. 下载 `GatewayKeyManager-v2.3.apk` 传到手机
 2. 点击安装（允许「安装未知来源应用」）
 3. 打开 → `＋导入` → 粘贴内容 → `识别并预览` → 逐组「导入这个」
 

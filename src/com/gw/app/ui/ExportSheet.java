@@ -27,7 +27,9 @@ public class ExportSheet {
             return;
         }
         ScrollView sv = new ScrollView(a);
-        sv.setLayoutParams(new android.view.ViewGroup.LayoutParams(-1, -2));
+        // 面板高度限在屏幕 62%，内容超出就在面板内滚动，避免底部按钮被裁掉
+        int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.62f);
+        sv.setLayoutParams(new android.view.ViewGroup.LayoutParams(-1, maxH));
         View rootView = LayoutInflater.from(a).inflate(R.layout.sheet_export, sv, false);
         sv.addView(rootView);
         LinearLayout checks = rootView.findViewById(R.id.provider_checks);
@@ -41,7 +43,7 @@ public class ExportSheet {
             int ok = 0, total = 0;
             for (Model.Key k : App.store.keys)
                 if (k.providerId.equals(p.id)) { total++; if (k.status == Model.Key.ST_OK) ok++; }
-            cb.setText(p.name + "   " + ok + "/" + total + " keys");
+            cb.setText(p.name + "   " + ok + "/" + total + " 密钥可用");
             cb.setTextColor(U.TEXT2);
             cb.setTextSize(13);
             cb.setChecked(true);
