@@ -16,6 +16,20 @@ import java.util.Locale;
 /** 全局状态 + 持久化（JSON 文件，异步写） */
 public class App extends Application {
 
+    /** 从脚本输入 JSON 里取 token（页面模式预置登录态用） */
+    public static String tokenOfPublic(String inputJson) {
+        try {
+            return new org.json.JSONObject(inputJson == null ? "{}" : inputJson).optString("token", "");
+        } catch (Exception e) { return ""; }
+    }
+
+    /** 从脚本输入 JSON 里取邮箱 */
+    public static String emailOfPublic(String inputJson) {
+        try {
+            return new org.json.JSONObject(inputJson == null ? "{}" : inputJson).optString("email", "");
+        } catch (Exception e) { return ""; }
+    }
+
     private static App inst;
     // 注意：绝不能写成 `new Model.Store()`。Robolectric 会为每个测试方法新建
     // Application 实例，静态字段却跨测试复用，把 store 重新赋值会让持旧引用的

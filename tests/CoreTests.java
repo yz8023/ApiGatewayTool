@@ -460,6 +460,40 @@ public class CoreTests {
             eq("共用脚本往返", bS.settings.sharedScript, "// s2");
         }
 
+        System.out.println("== 脚本来源 / 日志 / 自动拉取 ==");
+        {
+            Model.Store stJ = new Model.Store();
+            Model.Account aJ = new Model.Account("aj", "https://sub.omniai.cc", "j@x.com");
+            stJ.accounts.add(aJ);
+            eq("默认自动拉取开启", aJ.autoSync, true);
+            aJ.autoSync = false;
+            eq("可关闭自动拉取", aJ.autoSync, false);
+            aJ.autoSync = true;
+
+            aJ.scriptFile = "Omniai 自动签到.js";
+            aJ.scriptStatus = "已执行完毕 · 6 条日志";
+            aJ.scriptLog = "[环境] 预置登录态\n[fetch] GET /api/checkin/status";
+            aJ.scriptAt = 1700000000000L;
+            stJ.settings.sharedScriptFile = "shared.js";
+
+            String dJ = stJ.toJsonString();
+            Model.Store bJ = Model.Store.parse(dJ);
+            Model.Account ra = bJ.accounts.get(0);
+            eq("脚本来源文件名往返", ra.scriptFile, "Omniai 自动签到.js");
+            eq("脚本状态往返", ra.scriptStatus, "已执行完毕 · 6 条日志");
+            ok("脚本日志往返（含换行）", ra.scriptLog.contains("checkin/status"), ra.scriptLog);
+            eq("脚本时间往返", ra.scriptAt, 1700000000000L);
+            eq("自动拉取开关往返", ra.autoSync, true);
+            eq("共用脚本文件名往返", bJ.settings.sharedScriptFile, "shared.js");
+
+            // 旧存档没有这些字段时要能用默认值（不会因为升级丢数据）
+            String legacy = "{\"accounts\":[{\"id\":\"old\",\"base\":\"https://keyruo.com\",\"email\":\"o@x.com\"}]}";
+            Model.Store oldS = Model.Store.parse(legacy);
+            eq("旧存档账号仍在", oldS.accounts.size(), 1);
+            eq("旧存档默认开启自动拉取", oldS.accounts.get(0).autoSync, true);
+            eq("旧存档脚本为空", oldS.accounts.get(0).script, "");
+        }
+
         System.out.println("\n结果: " + pass + " 通过, " + fail + " 失败");
         if (fail > 0) System.exit(1);
     }

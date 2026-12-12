@@ -79,9 +79,14 @@ public class MainActivity extends Activity {
             "按剩余额度排序", "按密钥数量排序"};
     private String expandedId = null;
     private boolean busy = false;
+    private boolean autoSyncedOnce = false;
 
     private static final int REQ_OPEN = 1001;
     private static final int REQ_SAVE = 1002;
+    private static final int REQ_SCRIPT = 1003;
+    /** 从文件导入脚本时的目标账号（null = 共用脚本） */
+    private Model.Account pendingScriptTarget = null;
+    private M3.Sheet activeScriptSheet = null;
     private String pendingSaveName, pendingSaveBody;
 
     @Override
@@ -93,6 +98,27 @@ public class MainActivity extends Activity {
         updateChrome();
         render();
         handleIntent(getIntent());
+        autoSyncOnStart();
+    }
+
+    /** App 启动时对开启了「自动拉取」的账号静默同步一次（每次启动最多一次） */
+    private void autoSyncOnStart() {
+        if (autoSyncedOnce) return;
+        autoSyncedOnce = true;
+        if (App.store.accounts.isEmpty()) return;
+        ui.postDelayed(() -> {
+            int n = 0;
+            for (Model.Account a : new ArrayList<>(App.store.accounts)) {
+                if (!a.autoSync) continue;
+                if (a.email == null || a.email.trim().isEmpty()) continue;
+                if (a.password == null || a.password.isEmpty()) continue;
+                n++;
+                // 串行排队，避免同时登录同一站点被限流
+                final long delay = 500L * n;
+                ui.postDelayed(() -> syncAccount(a, false), delay);
+            }
+            if (n > 0) U.toast(this, "自动拉取：" + n + " 个账号开始同步");
+        }, 1200);
     }
 
     @Override
@@ -301,6 +327,49 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (res != RESULT_OK || data == null || data.getData() == null) return;
+        if (req == REQ_SCRIPT) {
+            try {
+                java.io.InputStream in2 = getContentResolver().openInputStream(data.getData());
+                java.io.ByteArrayOutputStream bo2 = new java.io.ByteArrayOutputStream();
+                byte[] b2 = new byte[8192];
+                int n2;
+                while ((n2 = in2.read(b2)) > 0) bo2.write(b2, 0, n2);
+                in2.close();
+                final String js = bo2.toString("UTF-8");
+                String name = "script.js";
+                android.database.Cursor cu = getContentResolver().query(data.getData(), null, null, null, null);
+                if (cu != null) {
+                    if (cu.moveToFirst()) {
+                        int idx = cu.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                        if (idx >= 0) name = cu.getString(idx);
+                    }
+                    cu.close();
+                }
+                final String fileName = name;
+                if (pendingScriptTarget != null) {
+                    Model.Account target = pendingScriptTarget;
+                    target.script = js;
+                    target.scriptFile = fileName;
+                    target.scriptStatus = "";
+                    target.scriptLog = "";
+                    target.scriptAt = 0;
+                    App.saveAsync();
+                    lastStructKey = null;
+                    render();
+                    U.toast(this, "已导入 " + fileName + "（" + js.length() + " 字符），点「试运行」看效果");
+                } else {
+                    App.store.settings.sharedScript = js;
+                    App.store.settings.sharedScriptFile = fileName;
+                    App.saveAsync();
+                    lastStructKey = null;
+                    render();
+                    U.toast(this, "已导入共用脚本 " + fileName + "（" + js.length() + " 字符）");
+                }
+            } catch (Exception e) {
+                U.toast(this, "读取脚本失败：" + e.getMessage());
+            }
+            return;
+        }
         if (req == REQ_OPEN) {
             try {
                 java.io.InputStream in = getContentResolver().openInputStream(data.getData());
@@ -898,7 +967,9 @@ public class MainActivity extends Activity {
               .append(':').append(a.lastError).append(':').append(a.syncedAt)
               .append(':').append(a.note).append(':').append(a.expanded)
               .append(':').append(a.balance).append(':').append(a.quotaLimit)
-              .append(':').append(a.loggedIn()).append('|');
+              .append(':').append(a.loggedIn())
+              .append(':').append(a.scriptStatus).append(':').append(a.scriptAt)
+              .append(':').append(a.autoSync).append('|');
             // 该账号下密钥的状态也要纳入，否则「可用 3 个」不会跟着检测结果变
             for (Model.Key k : App.store.keysOf(providerIdOf(a))) {
                 sb.append(k.id).append(',').append(k.status).append(',')
@@ -1080,6 +1151,18 @@ public class MainActivity extends Activity {
                 sum.setOnClickListener(v -> toggleAccount(a));
                 card.addView(sum);
             }
+            // 脚本状态：收起态也要能看见「脚本成没成功」
+            String scriptTag = scriptStatusLine(a);
+            if (!scriptTag.isEmpty()) {
+                TextView st = U.tv(this, scriptTag, 10.5f,
+                        (a.scriptStatus != null && a.scriptStatus.contains("异常")) ? U.BAD : U.PRIMARY);
+                st.setMaxLines(1);
+                st.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                st.setPadding(0, U.dp(this, 6), 0, 0);
+                st.setClickable(true);
+                st.setOnClickListener(v -> showScriptLog(a));
+                card.addView(st);
+            }
             return card;
         }
 
@@ -1099,6 +1182,35 @@ public class MainActivity extends Activity {
             U.toast(this, "备注已保存");
         }), new LinearLayout.LayoutParams(U.dp(this, 104), ViewGroup.LayoutParams.WRAP_CONTENT));
         card.addView(noteRow);
+
+        // ---------- 自动拉取开关 ----------
+        LinearLayout autoRow = U.group(this);
+        autoRow.setPadding(0, U.dp(this, 12), 0, 0);
+        View autoSwitch = prefRowWithSub("自动拉取（打开 App 时同步）",
+                a.autoSync ? "启动 App / 进入账号页时自动登录并更新密钥与余额"
+                        : "已关闭：只有手动点「保存并同步」才更新",
+                a.autoSync, (row, on) -> {
+                    a.autoSync = on;
+                    App.saveAsync();
+                    lastStructKey = null;
+                    render();
+                    U.toast(this, on ? "已开启：打开 App 自动拉取" : "已关闭自动拉取");
+                });
+        autoRow.addView(autoSwitch);
+        card.addView(autoRow);
+
+        // ---------- 脚本状态 / 日志入口 ----------
+        if (a.scriptAt > 0 || (a.scriptLog != null && !a.scriptLog.isEmpty())) {
+            String st = (a.scriptStatus == null || a.scriptStatus.isEmpty())
+                    ? "脚本运行记录" : a.scriptStatus;
+            TextView logRow = U.tv(this, st + " · " + App.ts(a.scriptAt) + "  ›", 10.5f,
+                    (st.contains("异常")) ? U.BAD : U.TEXT3);
+            logRow.setPadding(0, U.dp(this, 8), 0, 0);
+            logRow.setClickable(true);
+            final Model.Account accLog = a;
+            logRow.setOnClickListener(v -> showScriptLog(accLog));
+            card.addView(logRow);
+        }
 
         // ---------- 余额 / 额度 ----------
         LinearLayout stats = new LinearLayout(this);
@@ -1561,27 +1673,40 @@ public class MainActivity extends Activity {
             ui.post(() -> {
                 String keysJson = keysToJson(fRemote);
                 String input = Scripts.inputJson(a, keysJson);
-                ScriptRunner.run(this, input, script, (out, raw) -> {
-                    new Thread(() -> {
-                        SiteSync.Result r;
-                        if (out != null && out.error != null && fRemote == null) {
-                            r = errResult(a, out.error);          // 内置失败 + 脚本也失败
-                        } else {
-                            List<SiteSync.RemoteKey> list = fRemote;
-                            if (out != null) {
-                                if (out.keysJson != null) {
-                                    List<SiteSync.RemoteKey> fromScript = SiteSync.parseRemoteKeys(out.keysJson);
-                                    if (!fromScript.isEmpty()) list = fromScript;
+                ScriptRunner.Mode mode = ScriptRunner.detectMode(script);
+                final StringBuilder buf = new StringBuilder();
+                ScriptRunner.run(this, a, script, input, mode, false,
+                        (text, err) -> {
+                            if (buf.length() < 3000) buf.append(err ? "✕ " : "· ").append(text).append('\n');
+                        },
+                        (out, raw, logList) -> {
+                            // 记下这次脚本执行的日志与结论，账号卡片上能直接看到
+                            a.scriptLog = buf.toString();
+                            a.scriptStatus = (out == null ? "脚本无输出"
+                                    : (out.error != null ? "脚本异常：" + out.error
+                                    : (mode == ScriptRunner.Mode.PAGE ? "页面脚本已执行" : "数据处理完成")))
+                                    + " · " + logList.size() + " 条日志";
+                            a.scriptAt = System.currentTimeMillis();
+                            new Thread(() -> {
+                                SiteSync.Result r;
+                                if (out != null && out.error != null && fRemote == null) {
+                                    r = errResult(a, out.error);
+                                } else {
+                                    List<SiteSync.RemoteKey> list = fRemote;
+                                    if (out != null) {
+                                        if (out.keysJson != null) {
+                                            List<SiteSync.RemoteKey> fromScript = SiteSync.parseRemoteKeys(out.keysJson);
+                                            if (!fromScript.isEmpty()) list = fromScript;
+                                        }
+                                        if (!Double.isNaN(out.balance)) { a.balance = out.balance; a.balAt = System.currentTimeMillis(); }
+                                        if (!Double.isNaN(out.quota)) a.quotaLimit = out.quota;
+                                        if (!Double.isNaN(out.quotaUsed)) a.quotaUsed = out.quotaUsed;
+                                    }
+                                    r = list == null ? errResult(a, fErr) : SiteSync.mergeOnly(App.store, a, list);
                                 }
-                                if (!Double.isNaN(out.balance)) { a.balance = out.balance; a.balAt = System.currentTimeMillis(); }
-                                if (!Double.isNaN(out.quota)) a.quotaLimit = out.quota;
-                                if (!Double.isNaN(out.quotaUsed)) a.quotaUsed = out.quotaUsed;
-                            }
-                            r = list == null ? errResult(a, fErr) : SiteSync.mergeOnly(App.store, a, list);
-                        }
-                        finishSync(a, r, autoProbe);
-                    }, "site-sync-merge").start();
-                });
+                                finishSync(a, r, autoProbe);
+                            }, "site-sync-merge").start();
+                        });
             });
         }, "site-sync").start();
     }
@@ -1627,6 +1752,162 @@ public class MainActivity extends Activity {
         return arr.toString();
     }
 
+    /** 脚本状态一句话：文件名 + 结论 + 日志条数 */
+    private String scriptStatusLine(Model.Account a) {
+        boolean has = (a.script != null && !a.script.trim().isEmpty())
+                || (App.store.settings.sharedScript != null && !App.store.settings.sharedScript.trim().isEmpty());
+        if (!has) return "";
+        String file = a.scriptFile == null || a.scriptFile.isEmpty()
+                ? (a.script != null && !a.script.trim().isEmpty() ? "账号脚本" : "共用脚本")
+                : a.scriptFile;
+        if (a.scriptAt == 0) return "脚本 " + file + " · 还没运行过 ›";
+        String st = a.scriptStatus == null || a.scriptStatus.isEmpty() ? "已运行" : a.scriptStatus;
+        return "脚本 " + file + " · " + st + " · 看日志 ›";
+    }
+
+    /** 查看上次脚本执行日志（就是判断「成没成功」的地方） */
+    private void showScriptLog(final Model.Account a) {
+        String log = a.scriptLog == null || a.scriptLog.isEmpty() ? "（没有日志）" : a.scriptLog;
+        LinearLayout box = U.group(this);
+        box.addView(U.tv(this, a.scriptStatus == null || a.scriptStatus.isEmpty()
+                ? "运行于 " + App.ts(a.scriptAt) : a.scriptStatus + " · " + App.ts(a.scriptAt),
+                11.5f, U.TEXT2), hpad(0, 0, 0, 8));
+        TextView tv = U.tv(this, log, 10.5f, U.TEXT3);
+        tv.setLineSpacing(U.dp(this, 2), 1f);
+        tv.setPadding(U.dp(this, 10), U.dp(this, 8), U.dp(this, 10), U.dp(this, 8));
+        tv.setBackgroundResource(R.drawable.bg_input);
+        android.widget.ScrollView sc = new android.widget.ScrollView(this);
+        sc.addView(tv);
+        box.addView(sc, new LinearLayout.LayoutParams(-1, U.dp(this, 260)));
+        final M3.Sheet sheet = M3.Sheet.build(this)
+                .title("脚本日志 · " + a.label())
+                .subtitle("console 输出与 fetch 结果都在这里")
+                .body(box);
+        sheet.actions("复制日志", () -> U.copy(this, log, "日志已复制"), "关闭", sheet::dismiss);
+        sheet.show();
+    }
+
+    /** 打开脚本文件选择器 */
+    private void pickScriptFile() {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType("*/*");
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        try { startActivityForResult(i, REQ_SCRIPT); }
+        catch (Exception e) { U.toast(this, "无法打开文件选择器"); }
+    }
+
+    /**
+     * 跑一次脚本并把过程写进日志面板。
+     * @param offline true = 离线演练（不真的联网，只看脚本流程）；false = 真跑
+     */
+    private void runScript(final Model.Account a, final boolean offline,
+                           final TextView statusTv, final TextView logsTv) {
+        final String script = a.script == null || a.script.trim().isEmpty()
+                ? App.store.settings.sharedScript : a.script;
+        if (script == null || script.trim().isEmpty()) {
+            U.toast(this, "还没有脚本，先粘贴或从文件导入");
+            return;
+        }
+        final ScriptRunner.Mode mode = ScriptRunner.detectMode(script);
+        final boolean page = mode == ScriptRunner.Mode.PAGE;
+        if (offline && !page) {
+            // 数据处理脚本本来就离线跑
+        }
+
+        final StringBuilder logBuf = new StringBuilder();
+        final String[] status = {"运行中…"};
+        if (statusTv != null) {
+            statusTv.setTextColor(U.PRIMARY);
+            statusTv.setText("运行中…（" + (page ? "页面脚本" : "数据处理脚本")
+                    + (offline ? " · 离线演练" : "") + "）");
+        }
+        if (logsTv != null) {
+            logBuf.setLength(0);
+            logsTv.setVisibility(View.VISIBLE);
+            logsTv.setText("");
+        }
+        U.toast(this, page ? "正在页面模式执行（最多 20 秒）…" : "正在执行脚本…");
+
+        final String pid = providerIdOf(a);
+        final String keysJson = keysToJsonForScript(pid);
+        final String input = Scripts.inputJson(a, keysJson);
+
+        ScriptRunner.run(this, a, script, input, mode, offline,
+                (text, err) -> {
+                    if (logBuf.length() > 6000) return;
+                    logBuf.append(err ? "✕ " : "· ").append(text).append('\n');
+                    if (logsTv != null) logsTv.setText(logBuf.toString());
+                },
+                (out, raw, logList) -> {
+                    boolean ok = out != null;
+                    String head;
+                    if (out != null && out.error != null) {
+                        ok = false;
+                        head = "脚本异常：" + out.error;
+                    } else if (out == null) {
+                        ok = false;
+                        head = page ? "已执行完毕（页面脚本通常不返回数据）" : "没有返回结果";
+                    } else if (out.keysJson != null) {
+                        head = "成功 · 返回 " + SiteSync.parseRemoteKeys(out.keysJson).size() + " 个密钥";
+                    } else if (!Double.isNaN(out.balance)) {
+                        head = "成功 · 余额 " + money(out.balance);
+                    } else {
+                        head = "已执行（脚本未返回数据）";
+                    }
+                    status[0] = head + " · " + logList.size() + " 条日志 · " + App.ts(System.currentTimeMillis());
+                    final String full = logBuf.length() == 0
+                            ? (page ? "（脚本没有输出；页面脚本一般靠 console.log 记录）" : "（无输出）")
+                            : logBuf.toString();
+
+                    a.scriptLog = full.length() > 4000 ? full.substring(0, 4000) : full;
+                    a.scriptStatus = head + " · " + logList.size() + " 条日志";
+                    a.scriptAt = System.currentTimeMillis();
+                    App.saveAsync();
+
+                    if (statusTv != null) {
+                        statusTv.setTextColor(ok ? U.OK : U.BAD);
+                        statusTv.setText(a.scriptStatus + " · " + App.ts(a.scriptAt));
+                    }
+                    if (logsTv != null) {
+                        logsTv.setVisibility(View.VISIBLE);
+                        logsTv.setText(full);
+                    }
+                    lastStructKey = null;
+                    render();
+                    U.toast(this, head);
+                    // 「应用到同步」：数据处理结果直接落库
+                    if (out != null && out.keysJson != null) {
+                        List<SiteSync.RemoteKey> list = SiteSync.parseRemoteKeys(out.keysJson);
+                        if (!list.isEmpty()) {
+                            SiteSync.Result r = SiteSync.mergeOnly(App.store, a, list);
+                            App.saveAsync();
+                            render();
+                            U.toast(this, "已把脚本结果写进本机：" + r.summary());
+                        }
+                    }
+                });
+    }
+
+    private String keysToJsonForScript(String pid) {
+        return keysToJson(App.store.keysOf(pid).isEmpty() ? null : toRemote(App.store.keysOf(pid)));
+    }
+
+    private List<SiteSync.RemoteKey> toRemote(List<Model.Key> ks) {
+        List<SiteSync.RemoteKey> out = new ArrayList<>();
+        for (Model.Key k : ks) {
+            SiteSync.RemoteKey r = new SiteSync.RemoteKey();
+            r.id = k.remoteId == null ? "" : k.remoteId;
+            r.name = k.note == null ? "" : k.note;
+            r.key = k.value;
+            r.status = k.remoteStatus == null ? "" : k.remoteStatus;
+            r.groupName = k.groupName == null ? "" : k.groupName;
+            r.quota = k.quota;
+            r.quotaUsed = k.quotaUsed;
+            out.add(r);
+        }
+        return out;
+    }
+
     /** 所有账号共用的脚本（账号独立脚本优先） */
     private void editSharedScript() {
         final EditText et = DialogX.field(this,
@@ -1640,6 +1921,27 @@ public class MainActivity extends Activity {
                 + "输出：window.__gwOut = { keys:[...], balance, quota, quotaUsed }\n"
                 + "在本机沙箱运行、不允许联网，留空 = 不使用脚本。", 11f, U.TEXT3));
         box.addView(et, hpad(0, 10, 0, 0));
+        LinearLayout tools2 = new LinearLayout(this);
+        tools2.setOrientation(LinearLayout.HORIZONTAL);
+        tools2.setWeightSum(2f);
+        tools2.setPadding(0, U.dp(this, 10), 0, 0);
+        tools2.addView(button("从文件导入", R.drawable.ic_upload, v -> {
+            pendingScriptTarget = null;
+            pickScriptFile();
+        }), weightOnly());
+        tools2.addView(button("试运行", R.drawable.ic_bolt, v -> {
+            App.store.settings.sharedScript = et.getText().toString();
+            App.saveAsync();
+            Model.Account probe = App.store.accounts.isEmpty() ? null : App.store.accounts.get(0);
+            if (probe == null) { U.toast(this, "先添加一个站点账号，才能试运行"); return; }
+            Model.Account tmp = probe;
+            String keep = tmp.script;
+            tmp.script = et.getText().toString();
+            runScript(tmp, true, null, null);
+            tmp.script = keep;
+        }), weightMargin(8));
+        box.addView(tools2);
+
         final M3.Sheet sheet = M3.Sheet.build(this)
                 .title("共用 JS 脚本")
                 .subtitle("给所有站点账号用同一段适配脚本")

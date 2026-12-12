@@ -29,6 +29,14 @@ public class Model {
         public boolean expanded = false;
         /** 这个账号专用的 JS 脚本（留空则用设置里的共用脚本） */
         public String script = "";
+        /** 脚本来源文件名（从文件导入时记录，方便确认装的是哪个脚本） */
+        public String scriptFile = "";
+        /** 上次脚本执行日志（最多 60 行）与结果，用来判断「到底成没成功」 */
+        public String scriptLog = "";
+        public String scriptStatus = "";   // 例如「成功 · 14 条日志 · 11:20」或「脚本异常：…」
+        public long scriptAt = 0;
+        /** 应用启动 / 打开时自动拉取同步（只对这一���账号生效） */
+        public boolean autoSync = true;
         /** 站点余额（USD），-1 表示站点没返回 */
         public double balance = -1;
         /** 账户总额度与已用（部分站点有），-1 表示没有 */
@@ -78,6 +86,11 @@ public class Model {
                 o.put("lastError", lastError == null ? "" : lastError);
                 o.put("note", note == null ? "" : note);
                 o.put("script", script == null ? "" : script);
+                o.put("scriptFile", scriptFile == null ? "" : scriptFile);
+                o.put("scriptLog", scriptLog == null ? "" : scriptLog);
+                o.put("scriptStatus", scriptStatus == null ? "" : scriptStatus);
+                o.put("scriptAt", scriptAt);
+                o.put("autoSync", autoSync);
                 o.put("expanded", expanded);
                 o.put("balance", balance);
                 o.put("quotaLimit", quotaLimit);
@@ -100,6 +113,11 @@ public class Model {
             a.lastError = o.optString("lastError", "");
             a.note = o.optString("note", "");
             a.script = o.optString("script", "");
+            a.scriptFile = o.optString("scriptFile", "");
+            a.scriptLog = o.optString("scriptLog", "");
+            a.scriptStatus = o.optString("scriptStatus", "");
+            a.scriptAt = o.optLong("scriptAt", 0);
+            a.autoSync = o.optBoolean("autoSync", true);
             a.expanded = o.optBoolean("expanded", false);
             a.balance = o.optDouble("balance", -1);
             a.quotaLimit = o.optDouble("quotaLimit", -1);
@@ -321,6 +339,7 @@ public class Model {
         public String userAgent = "Mozilla/5.0 (Linux; Android 14) ApiGatewayTool/2.0";
         /** 所有账号共用的 JS 脚本（账号自己的脚本优先） */
         public String sharedScript = "";
+        public String sharedScriptFile = "";
 
         public JSONObject toJson() {
             JSONObject o = new JSONObject();
@@ -332,6 +351,7 @@ public class Model {
                 o.put("autoProbe", autoProbeOnImport);
                 o.put("userAgent", userAgent);
                 o.put("sharedScript", sharedScript == null ? "" : sharedScript);
+                o.put("sharedScriptFile", sharedScriptFile == null ? "" : sharedScriptFile);
             } catch (Exception ignored) {}
             return o;
         }
@@ -346,6 +366,7 @@ public class Model {
             s.autoProbeOnImport = o.optBoolean("autoProbe", true);
             s.userAgent = o.optString("userAgent", s.userAgent);
             s.sharedScript = o.optString("sharedScript", "");
+            s.sharedScriptFile = o.optString("sharedScriptFile", "");
             return s;
         }
     }
