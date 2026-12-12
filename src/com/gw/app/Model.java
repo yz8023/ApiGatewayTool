@@ -165,6 +165,7 @@ public class Model {
         public int retries = 0;
         public boolean probeModelsEndpoint = true;
         public boolean autoProbeOnImport = true;
+        public boolean exportOnlyOk = false;
         public String userAgent = "Mozilla/5.0 (Linux; Android 14) ApiGatewayTool/2.0";
 
         public JSONObject toJson() {

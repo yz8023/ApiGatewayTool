@@ -112,8 +112,8 @@ public class UiTest {
         System.out.println("  密钥视图 body 子项=" + ((LinearLayout) body).getChildCount());
         assertTrue("密钥行应出现", ((LinearLayout) body).getChildCount() >= 3);
 
-        // 切到「模型」分段
-        v(act, R.id.seg_models).performClick();
+        // 切到「模型」页（底部导航）
+        v(act, R.id.nav_models).performClick();
         Robolectric.flushForegroundThreadScheduler();
         list = v(act, R.id.list);
         body = null;
@@ -176,6 +176,51 @@ public class UiTest {
             Robolectric.flushForegroundThreadScheduler();
             System.out.println("  排序 " + (i + 1) + " -> toast: " + ShadowToast.getTextOfLatestToast());
         }
+    }
+
+    /** 底部导航必须是页面切换：密钥 / 模型 / 导出 / 设置 都要有自己的内容 */
+    @Test
+    public void t12_bottomNavPages() {
+        seed();
+        MainActivity act = Robolectric.buildActivity(MainActivity.class).setup().get();
+        TextView title = act.findViewById(R.id.tv_title);
+        assertNotNull(title);
+        org.junit.Assert.assertEquals("密钥", title.getText().toString());
+
+        // 模型页：整页只有模型视图
+        act.findViewById(R.id.nav_models).performClick();
+        Robolectric.flushForegroundThreadScheduler();
+        org.junit.Assert.assertEquals("模型", title.getText().toString());
+        assertTrue("模型页应有内容", ((LinearLayout) act.findViewById(R.id.list)).getChildCount() > 0);
+        assertTrue("模型页不应显示密钥状态筛选",
+                act.findViewById(R.id.filter_row).getVisibility() != View.VISIBLE);
+
+        // 导出页
+        act.findViewById(R.id.nav_export).performClick();
+        Robolectric.flushForegroundThreadScheduler();
+        org.junit.Assert.assertEquals("导出", title.getText().toString());
+        assertTrue("导出页应隐藏筛选行",
+                act.findViewById(R.id.filter_row).getVisibility() != View.VISIBLE);
+        assertTrue("导出页不应显示 FAB", act.findViewById(R.id.fab).getVisibility() != View.VISIBLE);
+        LinearLayout list = act.findViewById(R.id.list);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < list.getChildCount(); i++) sb.append(list.getChildAt(i).getClass().getSimpleName()).append(' ');
+        System.out.println("  导出页节点: " + sb);
+
+        // 设置页
+        act.findViewById(R.id.nav_settings).performClick();
+        Robolectric.flushForegroundThreadScheduler();
+        org.junit.Assert.assertEquals("设置", title.getText().toString());
+        assertNotNull("设置页应有开关行", act.findViewById(R.id.list));
+
+        // 回到密钥页
+        act.findViewById(R.id.nav_keys).performClick();
+        Robolectric.flushForegroundThreadScheduler();
+        org.junit.Assert.assertEquals("密钥", title.getText().toString());
+        assertTrue("回到密钥页应显示筛选行",
+                act.findViewById(R.id.filter_row).getVisibility() == View.VISIBLE);
+        assertTrue("回到密钥页应显示 FAB",
+                act.findViewById(R.id.fab).getVisibility() == View.VISIBLE);
     }
 
     @Test

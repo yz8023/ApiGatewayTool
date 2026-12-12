@@ -52,7 +52,7 @@ public class ImportSheet {
         void show() {
             ScrollView sv = new ScrollView(a);
             sv.setLayoutParams(new android.view.ViewGroup.LayoutParams(-1, -2));
-            sv.setFillViewport(true);
+            sv.setFillViewport(false);
             View v = LayoutInflater.from(a).inflate(R.layout.sheet_import, sv, false);
             sv.addView(v);
             preview = v.findViewById(R.id.preview);
@@ -73,7 +73,11 @@ public class ImportSheet {
                 renderPreview(txt);
             });
 
-            DialogX.custom(a, "导入配置", sv, null, null, null, null);
+            M3.Sheet sheet = M3.Sheet.build(a)
+                    .title("导入配置")
+                    .subtitle("粘贴任意内容，自动提取网关地址与全部密钥，并按地址归组")
+                    .body(sv);
+            sheet.show();
         }
 
         private void readClip() {

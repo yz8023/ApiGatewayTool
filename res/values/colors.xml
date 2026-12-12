@@ -25,4 +25,6 @@
 
     <color name="ripple">#33FFFFFF</color>
     <color name="scrim">#99000000</color>
+    <color name="surface_3">#FF2B323D</color>
+    <color name="tab_bg">#FF1D232B</color>
 </resources>

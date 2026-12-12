@@ -73,7 +73,7 @@ public class LayoutTest {
         assertTrue("不应有隐藏/越界控件: " + issues, issues.isEmpty());
 
         // 关键控件必须可见且有正面积
-        int[] ids = {R.id.tv_summary, R.id.seg_keys, R.id.seg_models, R.id.chip_all, R.id.chip_ok,
+        int[] ids = {R.id.tv_title, R.id.tv_summary, R.id.chip_all, R.id.chip_ok,
                 R.id.chip_warn, R.id.chip_bad, R.id.chip_untested, R.id.btn_reveal, R.id.btn_sort,
                 R.id.fab, R.id.nav_keys, R.id.nav_models, R.id.nav_export, R.id.nav_settings, R.id.scroll};
         StringBuilder report = new StringBuilder();

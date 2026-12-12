@@ -18,12 +18,14 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.gw.app.ui.DialogX;
 import com.gw.app.ui.ExportSheet;
 import com.gw.app.ui.ImportSheet;
+import com.gw.app.ui.M3;
 import com.gw.app.ui.ShareKit;
 import com.gw.app.ui.U;
 
@@ -46,19 +48,26 @@ public class MainActivity extends Activity {
     private static final int TAB_KEYS = 0;
     private static final int TAB_MODELS = 1;
 
+    /* 底部导航 = 4 个页面 */
+    private static final int PAGE_KEYS = 0;
+    private static final int PAGE_MODELS = 1;
+    private static final int PAGE_EXPORT = 2;
+    private static final int PAGE_SETTINGS = 3;
+
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean renderPending = false;
     private long lastRender = 0;
 
     private LinearLayout list;
     private ScrollView scroll;
-    private TextView tvSummary, segKeys, segModels;
+    private TextView tvSummary;
     private ProgressBar progress;
     private View runPanel;
     private TextView tvRunTitle, tvRunCount;
     private TextView[] chips;
     private ImageView btnReveal;
 
+    private int page = PAGE_KEYS;
     private int tab = TAB_KEYS;
     private int filter = 0;          // 0 全部 1 可用 2 受限 3 不可用 4 未检测
     private boolean reveal = false;
@@ -75,6 +84,8 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         setContentView(R.layout.activity_main);
         bind();
+        updateNav();
+        updateChrome();
         render();
         handleIntent(getIntent());
     }
@@ -95,8 +106,6 @@ public class MainActivity extends Activity {
         runPanel = findViewById(R.id.run_panel);
         tvRunTitle = findViewById(R.id.tv_run_title);
         tvRunCount = findViewById(R.id.tv_run_count);
-        segKeys = findViewById(R.id.seg_keys);
-        segModels = findViewById(R.id.seg_models);
         btnReveal = findViewById(R.id.btn_reveal);
 
         chips = new TextView[]{findViewById(R.id.chip_all), findViewById(R.id.chip_ok),
@@ -113,8 +122,6 @@ public class MainActivity extends Activity {
                 }));
         findViewById(R.id.fab).setOnLongClickListener(v -> { openFilePicker(); return true; });
 
-        segKeys.setOnClickListener(v -> setTab(TAB_KEYS));
-        segModels.setOnClickListener(v -> setTab(TAB_MODELS));
 
         findViewById(R.id.btn_help).setOnClickListener(v -> showHelp());
         findViewById(R.id.btn_more).setOnClickListener(v -> showOverflow());
@@ -128,29 +135,86 @@ public class MainActivity extends Activity {
             render();
         });
 
-        bindNav(R.id.nav_keys, () -> setTab(TAB_KEYS));
-        bindNav(R.id.nav_models, () -> setTab(TAB_MODELS));
-        bindNav(R.id.nav_export, () -> ExportSheet.show(this));
-        bindNav(R.id.nav_settings, () -> showSettings());
+        tvSummary.setOnClickListener(v -> {
+            if (page == PAGE_KEYS || page == PAGE_MODELS) probeAll(false);
+        });
+        bindNav(R.id.nav_keys, () -> setPage(PAGE_KEYS));
+        bindNav(R.id.nav_models, () -> setPage(PAGE_MODELS));
+        bindNav(R.id.nav_export, () -> setPage(PAGE_EXPORT));
+        bindNav(R.id.nav_settings, () -> setPage(PAGE_SETTINGS));
+    }
+
+    /* ================== 页面切换 ================== */
+
+    private void setPage(int p) {
+        page = p;
+        if (p == PAGE_KEYS) tab = TAB_KEYS;
+        if (p == PAGE_MODELS) tab = TAB_MODELS;
+        if (p != PAGE_KEYS && filter != 0) {
+            filter = 0;
+        }
+        updateNav();
+        updateChrome();
+        render();
+        scroll.smoothScrollTo(0, 0);
+    }
+
+    /** 底部导航选中态 */
+    private void updateNav() {
+        int[] items = {R.id.nav_keys, R.id.nav_models, R.id.nav_export, R.id.nav_settings};
+        int[] icons = {R.id.ic_nav_keys, R.id.ic_nav_models, R.id.ic_nav_export, R.id.ic_nav_settings};
+        int[] labels = {R.id.tx_nav_keys, R.id.tx_nav_models, R.id.tx_nav_export, R.id.tx_nav_settings};
+        for (int i = 0; i < items.length; i++) {
+            boolean on = i == page;
+            View v = findViewById(items[i]);
+            v.setBackgroundResource(on ? R.drawable.bg_nav_selected : R.drawable.bg_nav_item);
+            ImageView ic = findViewById(icons[i]);
+            ic.setImageTintList(android.content.res.ColorStateList.valueOf(on ? U.PRIMARY : U.TEXT2));
+            TextView tx = findViewById(labels[i]);
+            tx.setTextColor(on ? U.PRIMARY : U.TEXT2);
+            tx.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        }
+    }
+
+    /** 顶栏标题 / 副标题、分段控制器、筛选行随页面变化 */
+    private void updateChrome() {
+        TextView title = findViewById(R.id.tv_title);
+        View filterRow = findViewById(R.id.filter_row);
+        View fab = findViewById(R.id.fab);
+        boolean data = page == PAGE_KEYS || page == PAGE_MODELS;
+        findViewById(R.id.btn_reveal).setVisibility(data ? View.VISIBLE : View.GONE);
+        findViewById(R.id.btn_sort).setVisibility(data ? View.VISIBLE : View.GONE);
+
+        switch (page) {
+            case PAGE_KEYS:
+                title.setText("密钥");
+                filterRow.setVisibility(View.VISIBLE);
+                fab.setVisibility(View.VISIBLE);
+                ((TextView) fab).setText(" 导入");
+                break;
+            case PAGE_MODELS:
+                title.setText("模型");
+                filterRow.setVisibility(View.GONE);
+                fab.setVisibility(View.VISIBLE);
+                ((TextView) fab).setText(" 导入");
+                break;
+            case PAGE_EXPORT:
+                title.setText("导出");
+                filterRow.setVisibility(View.GONE);
+                fab.setVisibility(View.GONE);
+                break;
+            default:
+                title.setText("设置");
+                filterRow.setVisibility(View.GONE);
+                fab.setVisibility(View.GONE);
+                break;
+        }
     }
 
     private void bindNav(int id, Runnable action) {
         findViewById(id).setOnClickListener(v -> action.run());
     }
 
-    private void setTab(int t) {
-        tab = t;
-        if (tab == TAB_MODELS) filter = 0;
-        updateSegments();
-        render();
-    }
-
-    private void updateSegments() {
-        segKeys.setTextColor(tab == TAB_KEYS ? U.PRIMARY : U.TEXT2);
-        segKeys.setBackgroundResource(tab == TAB_KEYS ? R.drawable.bg_seg_selected : R.drawable.bg_seg_ripple);
-        segModels.setTextColor(tab == TAB_MODELS ? U.PRIMARY : U.TEXT2);
-        segModels.setBackgroundResource(tab == TAB_MODELS ? R.drawable.bg_seg_selected : R.drawable.bg_seg_ripple);
-    }
 
     private void setFilter(int f) {
         filter = f;
@@ -272,12 +336,24 @@ public class MainActivity extends Activity {
             else untested++;
         }
         for (List<String> l : App.store.models.values()) models += l.size();
+        setBusyUi(busy);
 
+        if (page == PAGE_EXPORT) {
+            tvSummary.setText("9 种格式 · 一键复制到 Claude Code / Codex / 脚本");
+        } else if (page == PAGE_SETTINGS) {
+            tvSummary.setText("并发 " + App.store.settings.concurrency + " · 超时 "
+                    + App.store.settings.timeoutSec + "s");
+        } else {
+            tvSummary.setContentDescription("点击检测全部密钥");
         tvSummary.setText(App.store.providers.size() + " 个网关 · " + ok + "/" + App.store.keys.size()
-                + " 密钥可用" + (models > 0 ? " · " + models + " 模型" : ""));
+                    + " 密钥可用" + (models > 0 ? " · " + models + " 模型" : ""));
+        }
 
         list.removeAllViews();
         LayoutInflater inf = LayoutInflater.from(this);
+
+        if (page == PAGE_EXPORT) { fillExportPage(); return; }
+        if (page == PAGE_SETTINGS) { fillSettingsPage(); return; }
 
         if (App.store.providers.isEmpty()) {
             list.addView(inf.inflate(R.layout.item_empty, list, false));
@@ -329,6 +405,13 @@ public class MainActivity extends Activity {
         list.addView(footer);
     }
 
+    /** https://sub.omniai.cc/v1 → sub.omniai.cc/v1 */
+    private String shortUrl(String url) {
+        if (url == null) return "";
+        String u = url.replaceFirst("^https?://", "");
+        return u.endsWith("/") ? u.substring(0, u.length() - 1) : u;
+    }
+
     private boolean matchesFilter(Model.Provider p) {
         if (filter == 0) return true;
         List<Model.Key> ks = App.store.keysOf(p.id);
@@ -350,6 +433,273 @@ public class MainActivity extends Activity {
         return n == 0 ? Long.MAX_VALUE : sum / n;
     }
 
+
+    /* ================== 导出页 ================== */
+
+    private void fillExportPage() {
+        LayoutInflater inf = LayoutInflater.from(this);
+        LinearLayout card = U.col(this);
+        card.setBackgroundResource(R.drawable.bg_card);
+        card.setPadding(U.dp(this, 16), U.dp(this, 14), U.dp(this, 16), U.dp(this, 8));
+
+        card.addView(U.bold(this, "导出的配置", 13, U.TEXT));
+        final LinkedHashSet<String> selected = new LinkedHashSet<>();
+        if (App.store.providers.isEmpty()) {
+            card.addView(U.tv(this, "还没有网关，先在「密钥」页导入", 12, U.TEXT3),
+                    U.lpm(this, -1, -2, 8));
+        }
+        if (!App.store.providers.isEmpty()) card.addView(prefRow("只导出「可用」的密钥", App.store.settings.exportOnlyOk,
+                (btn, on) -> App.store.settings.exportOnlyOk = on));
+        for (final Model.Provider p : App.store.providers) {
+            selected.add(p.id);
+            int okN = 0;
+            for (Model.Key k : App.store.keys)
+                if (k.providerId.equals(p.id) && k.status == Model.Key.ST_OK) okN++;
+            String label = p.name;
+            String sub = okN + "/" + App.store.keysOf(p.id).size() + " 个密钥可用";
+            card.addView(prefRowWithSub(label, sub, true, (btn, on) -> {
+                if (on) selected.add(p.id); else selected.remove(p.id);
+            }));
+        }
+        list.addView(card, U.lpm(this, -1, -2, 4));
+
+        list.addView(U.section(this, "导出格式 · 点一下即复制"), hpad(4, 22, 4, 0));
+
+        for (final Exporter.Fmt f : Exporter.formats()) {
+            View row = inf.inflate(R.layout.item_format_row, list, false);
+            ((TextView) row.findViewById(R.id.tv_title)).setText(f.title);
+            ((TextView) row.findViewById(R.id.tv_desc)).setText(f.desc);
+            ((TextView) row.findViewById(R.id.tv_lang)).setText(f.lang);
+            row.setOnClickListener(v -> exportOne(f, selected));
+            list.addView(row, U.lpm(this, -1, -2, 8));
+        }
+
+        LinearLayout bar = U.row(this);
+        TextView save = U.bold(this, "保存备份", 13.5f, 0xFF0B1526);
+        save.setGravity(Gravity.CENTER);
+        save.setBackgroundResource(R.drawable.bg_filled);
+        save.setOnClickListener(v -> saveToFile("gateway-backup.json", App.store.toJsonString()));
+        TextView share = U.bold(this, "分享备份", 13.5f, U.PRIMARY);
+        share.setGravity(Gravity.CENTER);
+        share.setBackgroundResource(R.drawable.bg_btn_ghost);
+        share.setOnClickListener(v -> ShareKit.shareText(this, App.store.toJsonString(), "gateway-backup.json"));
+        bar.addView(save, U.lp(0, U.dp(this, 48), 1.2f));
+        LinearLayout.LayoutParams shp = U.lp(0, U.dp(this, 48), 1f);
+        shp.leftMargin = U.dp(this, 10);
+        bar.addView(share, shp);
+        list.addView(bar, U.lpm(this, -1, -2, 20));
+
+        list.addView(U.tv(this, "「保存备份」会把网关、密钥、模型缓存全部写成 JSON，可随时用「导入」读回来。",
+                11.5f, U.TEXT3), hpad(2, 12, 2, 0));
+    }
+
+    private void exportOne(Exporter.Fmt f, java.util.Set<String> selected) {
+        List<Model.Provider> ps = new ArrayList<>();
+        for (Model.Provider p : App.store.providers) if (selected.contains(p.id)) ps.add(p);
+        if (ps.isEmpty()) { U.toast(this, "请至少选择一个网关"); return; }
+        List<Exporter.Row> rows = Exporter.rows(ps, App.store.keys,
+                App.store.settings.exportOnlyOk, true);
+        if (rows.isEmpty()) { U.toast(this, "没有可导出的密钥"); return; }
+        final String out = Exporter.build(f.id, rows);
+        final String fname = "gateway-" + f.id + "." + (f.lang.equals("json") ? "json"
+                : f.lang.equals("bash") ? "sh" : f.lang.equals("markdown") ? "md"
+                : f.lang.equals("csv") ? "csv" : f.lang.equals("toml") ? "toml" : "txt");
+
+        // 预览：等宽文本 + 复制 / 存文件
+        TextView tv = U.mono(this, out, 11.5f, U.TEXT);
+        tv.setTextIsSelectable(true);
+        ScrollView sv = new ScrollView(this);
+        sv.setBackground(U.rr(U.BG, 14, U.OUTLINE, this));
+        sv.setPadding(U.dp(this, 12), U.dp(this, 12), U.dp(this, 12), U.dp(this, 12));
+        android.widget.FrameLayout holder = new android.widget.FrameLayout(this);
+        holder.addView(sv, new android.widget.FrameLayout.LayoutParams(-1, U.dp(this, 260)));
+        sv.addView(tv, new ScrollView.LayoutParams(-1, -2));
+
+        M3.Sheet sheet = M3.Sheet.build(this)
+                .title(f.title)
+                .subtitle(rows.size() + " 条 · " + f.lang + " · 可直接粘到 " + f.desc)
+                .body(holder);
+        sheet.actions("复制全部", () -> U.copy(this, out, "已复制 " + out.length() + " 字符"),
+                "存成文件", () -> saveToFile(fname, out));
+        sheet.show();
+    }
+
+    /* ================== 设置页 ================== */
+
+    private void fillSettingsPage() {
+        list.addView(U.section(this, "检测"), hpad(4, 6, 4, 0));
+
+        LinearLayout g1 = U.group(this);
+        g1.addView(sliderRow("并发数", App.store.settings.concurrency, 1, 32, v -> {
+            App.store.settings.concurrency = v;
+            App.saveAsync();
+            tvSummary.setText("并发 " + v + " · 超时 " + App.store.settings.timeoutSec + "s");
+        }));
+        g1.addView(U.tv(this, "越大越快；网络不稳建议 6~10，稳定可拉到 24~32", 11.5f, U.TEXT3),
+                hpad(14, 0, 14, 14));
+        list.addView(g1, U.lpm(this, -1, -2, 8));
+
+        LinearLayout g2 = U.group(this);
+        g2.addView(intRow("超时时间", App.store.settings.timeoutSec + " 秒", 1, 60,
+                App.store.settings.timeoutSec, v -> {
+                    App.store.settings.timeoutSec = v;
+                    App.saveAsync();
+                    tvSummary.setText("并发 " + App.store.settings.concurrency + " · 超时 " + v + "s");
+                }));
+        g2.addView(divider());
+        g2.addView(prefRow("用 /models 快速探活", App.store.settings.probeModelsEndpoint,
+                (b, on) -> { App.store.settings.probeModelsEndpoint = on; App.saveAsync(); }));
+        g2.addView(divider());
+        g2.addView(prefRow("导入后自动检测", App.store.settings.autoProbeOnImport,
+                (b, on) -> { App.store.settings.autoProbeOnImport = on; App.saveAsync(); }));
+        list.addView(g2, U.lpm(this, -1, -2, 12));
+
+        list.addView(U.section(this, "数据"), hpad(4, 22, 4, 0));
+        LinearLayout g3 = U.group(this);
+        g3.addView(actionRow("备份 / 导出全部数据", R.drawable.ic_save, false,
+                () -> saveToFile("gateway-backup.json", App.store.toJsonString())));
+        g3.addView(divider());
+        g3.addView(actionRow("从文件导入", R.drawable.ic_upload, false, this::openFilePicker));
+        g3.addView(divider());
+        g3.addView(actionRow("清空全部数据", R.drawable.ic_delete, true,
+                () -> M3.danger(this, "清空全部数据", "将删除所有网关、密钥和模型缓存，此操作无法撤销。",
+                        "全部清空", () -> {
+                            App.store.providers.clear();
+                            App.store.keys.clear();
+                            App.store.models.clear();
+                            App.store.pings.clear();
+                            App.saveAsync();
+                            render();
+                            U.toast(this, "已清空");
+                        })));
+        list.addView(g3, U.lpm(this, -1, -2, 8));
+
+        list.addView(U.section(this, "关于"), hpad(4, 22, 4, 0));
+        LinearLayout g4 = U.group(this);
+        g4.addView(actionRow("使用指南", R.drawable.ic_help, false, this::showHelp));
+        g4.addView(divider());
+        g4.addView(actionRow("诊断日志", R.drawable.ic_create, false, () -> {
+            String log = Crash.read();
+            M3.message(this, "诊断日志",
+                    Crash.deviceInfo() + "\n\n" + (log.isEmpty() ? "没有崩溃记录" : log), "复制");
+        }));
+        g4.addView(divider());
+        g4.addView(actionRow("版本 " + BuildConfig.VERSION_NAME + " · 检查更新", R.drawable.ic_open, false,
+                () -> U.copy(this, "https://github.com/yz8023/ApiGatewayTool/releases/latest", "已复制下载地址")));
+        list.addView(g4, U.lpm(this, -1, -2, 8));
+        list.addView(U.tv(this, "所有密钥只保存在本机，不会上传到任何服务器。", 11.5f, U.TEXT3),
+                hpad(6, 18, 6, 0));
+    }
+
+    /* -------- 设置页用的小组件 -------- */
+
+    private LinearLayout.LayoutParams hpad(int l, int t, int r, int b) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.leftMargin = U.dp(this, l); p.topMargin = U.dp(this, t);
+        p.rightMargin = U.dp(this, r); p.bottomMargin = U.dp(this, b);
+        return p;
+    }
+
+    private View divider() {
+        View v = new View(this);
+        v.setBackgroundColor(0xFF232A33);
+        v.setLayoutParams(new LinearLayout.LayoutParams(-1, 1));
+        return v;
+    }
+
+    private interface OnBool { void on(View row, boolean checked); }
+    private interface OnInt { void on(int value); }
+
+    /** 开关行：文字 + M3 Switch（自绘，不用原生 CheckBox） */
+    private View prefRow(String label, boolean value, OnBool cb) {
+        return prefRowWithSub(label, null, value, cb);
+    }
+
+    private View prefRowWithSub(String label, String sub, boolean value, OnBool cb) {
+        View row = LayoutInflater.from(this).inflate(R.layout.item_pref_switch, list, false);
+        ((TextView) row.findViewById(R.id.tv_label)).setText(label);
+        TextView subTv = row.findViewById(R.id.tv_sub);
+        if (sub == null || sub.isEmpty()) subTv.setVisibility(View.GONE);
+        else subTv.setText(sub);
+        View sw = row.findViewById(R.id.sw);
+        sw.setSelected(value);
+        row.setOnClickListener(v -> {
+            boolean now = !sw.isSelected();
+            sw.setSelected(now);
+            sw.animate().scaleX(1.06f).scaleY(1.06f).setDuration(90)
+                    .withEndAction(() -> sw.animate().scaleX(1f).scaleY(1f).setDuration(90).start()).start();
+            cb.on(row, now);
+        });
+        row.setBackgroundResource(R.drawable.bg_row);
+        return row;
+    }
+
+    /** 可点行：图标 + 文字 + 右箭头 */
+    private View actionRow(String label, int icon, boolean danger, Runnable onClick) {
+        View row = LayoutInflater.from(this).inflate(R.layout.item_action_row, list, false);
+        ((TextView) row.findViewById(R.id.tv_label)).setText(label);
+        ((TextView) row.findViewById(R.id.tv_label)).setTextColor(danger ? U.BAD : U.TEXT);
+        ImageView ic = row.findViewById(R.id.img_icon);
+        if (icon == 0) ic.setVisibility(View.GONE);
+        else {
+            ic.setImageResource(icon);
+            ic.setImageTintList(android.content.res.ColorStateList.valueOf(danger ? U.BAD : U.TEXT2));
+        }
+        ImageView chev = row.findViewById(R.id.img_chevron);
+        chev.setImageTintList(android.content.res.ColorStateList.valueOf(
+                danger ? U.alpha(U.BAD, 0.7f) : U.TEXT3));
+        row.setOnClickListener(v -> onClick.run());
+        return row;
+    }
+
+    /** 滑块行（M3 风格 SeekBar） */
+    private View sliderRow(String label, int value, int min, int max, OnInt cb) {
+        LinearLayout box = U.col(this);
+        box.setPadding(U.dp(this, 16), U.dp(this, 14), U.dp(this, 16), U.dp(this, 6));
+        LinearLayout head = U.row(this);
+        TextView name = U.tv(this, label, 14, U.TEXT);
+        final TextView val = U.bold(this, String.valueOf(value), 13.5f, U.PRIMARY);
+        head.addView(name, U.lp(0, -2, 1f));
+        head.addView(val);
+        box.addView(head);
+        SeekBar sb = new SeekBar(this);
+        sb.setMax(max - min);
+        sb.setProgress(value - min);
+        sb.setPadding(0, U.dp(this, 10), 0, U.dp(this, 6));
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s2, int p, boolean fromUser) {
+                val.setText(String.valueOf(min + p));
+                cb.on(min + p);
+            }
+            public void onStartTrackingTouch(SeekBar s2) {}
+            public void onStopTrackingTouch(SeekBar s2) {}
+        });
+        box.addView(sb, U.lp(-1, -2));
+        return box;
+    }
+
+    /** 数值行：点开底部选择器 */
+    private View intRow(String label, String valueText, int min, int max, int cur, OnInt cb) {
+        View row = LayoutInflater.from(this).inflate(R.layout.item_pref_value, list, false);
+        ((TextView) row.findViewById(R.id.tv_label)).setText(label);
+        final TextView v = row.findViewById(R.id.tv_value);
+        v.setText(valueText);
+        row.setOnClickListener(x -> {
+            String[] opts = new String[max - min + 1];
+            int sel = 0;
+            for (int i = min; i <= max; i++) {
+                opts[i - min] = i + " 秒";
+                if (i == cur) sel = i - min;
+            }
+            M3.singleChoice(this, label, opts, sel, i -> {
+                int val = min + i;
+                v.setText(val + " 秒");
+                cb.on(val);
+            }).show();
+        });
+        return row;
+    }
+
     /* ================== 网关卡片 ================== */
 
     private View providerCard(LayoutInflater inf, final Model.Provider p) {
@@ -361,7 +711,7 @@ public class MainActivity extends Activity {
         mono.setText(initial(p.name));
 
         ((TextView) card.findViewById(R.id.tv_name)).setText(p.name);
-        ((TextView) card.findViewById(R.id.tv_url)).setText(p.url);
+        ((TextView) card.findViewById(R.id.tv_url)).setText(shortUrl(p.url));
 
         List<Model.Key> ks = App.store.keysOf(p.id);
         int ok = 0;
@@ -526,11 +876,19 @@ public class MainActivity extends Activity {
         v.findViewById(R.id.btn_copy).setOnClickListener(x -> U.copy(this, m, "已复制模型名"));
         v.setOnLongClickListener(x -> {
             Model.Ping cur = ping(p.id, m);
-            String msg = cur == null ? "还没测过这个模型"
-                    : "状态：" + U.statusText(cur.status) + "\n延迟：" + U.fmtMs(cur.latency)
-                    + "\nHTTP：" + (cur.http == 0 ? "-" : cur.http)
-                    + (TextUtils.isEmpty(cur.reason) ? "" : "\n详情：" + cur.reason);
-            DialogX.message(this, m, msg, "好");
+            LinearLayout box = U.group(this);
+            box.addView(infoRow("状态", cur == null ? "还没测过" : U.statusText(cur.status),
+                    cur == null ? U.TEXT3 : U.statusColor(cur.status)));
+            box.addView(infoRow("延迟", cur == null ? "-" : U.fmtMs(cur.latency), U.TEXT));
+            box.addView(infoRow("HTTP", cur == null || cur.http == 0 ? "-" : String.valueOf(cur.http), U.TEXT));
+            if (cur != null && !TextUtils.isEmpty(cur.reason)) {
+                box.addView(infoRow("详情", cur.reason, U.TEXT2));
+            }
+            M3.Sheet.build(this).title(m)
+                    .subtitle(p.name + " · 长按查看的测试详情")
+                    .body(box)
+                    .actions("复制模型名", () -> U.copy(this, m, "已复制模型名"), "关闭", null)
+                    .show();
             return true;
         });
         return v;
@@ -608,162 +966,235 @@ public class MainActivity extends Activity {
 
     private void providerMenu(final Model.Provider p) {
         String mode = p.apiMode == null || p.apiMode.isEmpty() ? "自动" : p.apiMode;
-        String[] items = {"复制网关地址", "复制全部密钥", "编辑网关 / 密钥", "添加密钥",
-                "测试全部密钥", "拉取模型列表", "接口协议（" + mode + "）", "导出此网关", "删除网关"};
-        new android.app.AlertDialog.Builder(this)
-                .setItems(items, (d, i) -> {
-                    switch (i) {
-                        case 0: U.copy(this, p.url, "已复制网关地址"); break;
-                        case 1: {
-                            StringBuilder sb = new StringBuilder();
-                            for (Model.Key k : App.store.keysOf(p.id)) sb.append(k.value).append('\n');
-                            U.copy(this, sb.toString().trim(), "已复制 " + App.store.keysOf(p.id).size() + " 个密钥");
-                            break;
-                        }
-                        case 2: editProvider(p); break;
-                        case 3: addKey(p); break;
-                        case 4: probeKeys(p, App.store.keysOf(p.id)); break;
-                        case 5: fetchModels(p); break;
-                        case 6: chooseProtocol(p); break;
-                        case 7: {
-                            List<Model.Provider> ps = new ArrayList<>();
-                            ps.add(p);
-                            List<Exporter.Row> rows = Exporter.rows(ps, App.store.keys, false, true);
-                            String out = Exporter.build("openai", rows);
-                            DialogX.textBox(this, p.name + " 导出", out, "复制全部",
-                                    v -> saveToFile("gateway-" + p.name + ".json", out));
-                            break;
-                        }
-                        case 8:
-                            DialogX.confirm(this, "删除网关",
-                                    "删除「" + p.name + "」及其 " + App.store.keysOf(p.id).size() + " 个密钥？", "删除", () -> {
-                                        final String pid = p.id;
-                                        java.util.Iterator<Model.Key> ki = App.store.keys.iterator();
-                                        while (ki.hasNext()) if (ki.next().providerId.equals(pid)) ki.remove();
-                                        App.store.providers.remove(p);
-                                        App.store.models.remove(pid);
-                                        java.util.Iterator<Model.Ping> pi = App.store.pings.iterator();
-                                        while (pi.hasNext()) if (pi.next().providerId.equals(pid)) pi.remove();
-                                        if (pid.equals(expandedId)) expandedId = null;
-                                        App.saveAsync();
-                                        render();
-                                    });
-                            break;
-                    }
-                }).show();
+        M3.MenuItem[] items = {
+                M3.item("复制网关地址", R.drawable.ic_copy, p.url, false),
+                M3.item("复制全部密钥", R.drawable.ic_key, App.store.keysOf(p.id).size() + " 个密钥", false),
+                M3.item("编辑网关 / 密钥", R.drawable.ic_create),
+                M3.item("添加密钥", R.drawable.ic_add),
+                M3.item("测试全部密钥", R.drawable.ic_bolt),
+                M3.item("拉取模型列表", R.drawable.ic_refresh),
+                M3.item("接口协议", R.drawable.ic_settings, mode, false),
+                M3.item("导出此网关", R.drawable.ic_upload),
+                M3.divider(),
+                M3.item("删除网关", R.drawable.ic_delete, null, true)
+        };
+        M3.menu(this, p.name, items, null, null, i -> {
+            switch (i) {
+                case 0: U.copy(this, p.url, "已复制网关地址"); break;
+                case 1: {
+                    StringBuilder sb = new StringBuilder();
+                    for (Model.Key k : App.store.keysOf(p.id)) sb.append(k.value).append('\n');
+                    U.copy(this, sb.toString().trim(), "已复制 " + App.store.keysOf(p.id).size() + " 个密钥");
+                    break;
+                }
+                case 2: editProvider(p); break;
+                case 3: addKey(p); break;
+                case 4: probeKeys(p, App.store.keysOf(p.id)); break;
+                case 5: fetchModels(p); break;
+                case 6: chooseProtocol(p); break;
+                case 7: {
+                    List<Model.Provider> ps = new ArrayList<>();
+                    ps.add(p);
+                    List<Exporter.Row> rows = Exporter.rows(ps, App.store.keys, false, true);
+                    String out = Exporter.build("openai", rows);
+                    M3.Sheet.build(this).title(p.name + " 导出")
+                            .subtitle(rows.size() + " 条 · json")
+                            .body(monoBox(out, 200))
+                            .actions("复制全部", () -> U.copy(this, out, "已复制"),
+                                    "存成文件", () -> saveToFile("gateway-" + p.name + ".json", out))
+                            .show();
+                    break;
+                }
+                case 8:
+                    M3.danger(this, "删除网关",
+                            "删除「" + p.name + "」及其 " + App.store.keysOf(p.id).size()
+                                    + " 个密钥？此操作无法撤销。", "删除", () -> {
+                                final String pid = p.id;
+                                java.util.Iterator<Model.Key> ki = App.store.keys.iterator();
+                                while (ki.hasNext()) if (ki.next().providerId.equals(pid)) ki.remove();
+                                App.store.providers.remove(p);
+                                App.store.models.remove(pid);
+                                java.util.Iterator<Model.Ping> pi = App.store.pings.iterator();
+                                while (pi.hasNext()) if (pi.next().providerId.equals(pid)) pi.remove();
+                                if (pid.equals(expandedId)) expandedId = null;
+                                App.saveAsync();
+                                render();
+                            });
+                    break;
+            }
+        }).show();
+    }
+
+    /** 等宽只读文本框（导出预览 / 密钥详情用） */
+    private View monoBox(String text, int heightDp) {
+        TextView tv = U.mono(this, text, 11.5f, U.TEXT);
+        tv.setTextIsSelectable(true);
+        ScrollView sv = new ScrollView(this);
+        sv.setBackground(U.rr(U.BG, 14, U.OUTLINE, this));
+        sv.setPadding(U.dp(this, 12), U.dp(this, 12), U.dp(this, 12), U.dp(this, 12));
+        sv.addView(tv, new ScrollView.LayoutParams(-1, -2));
+        android.widget.FrameLayout holder = new android.widget.FrameLayout(this);
+        holder.addView(sv, new android.widget.FrameLayout.LayoutParams(-1, U.dp(this, heightDp)));
+        return holder;
     }
 
     private void showOverflow() {
-        String[] items = {"备份 / 导出全部数据", "分享备份", "清空全部数据", "使用指南", "关于"};
-        new android.app.AlertDialog.Builder(this)
-                .setItems(items, (d, i) -> {
-                    switch (i) {
-                        case 0: saveToFile("gateway-backup.json", App.store.toJsonString()); break;
-                        case 1: ShareKit.shareText(this, App.store.toJsonString(), "gateway-backup.json"); break;
-                        case 2: DialogX.confirm(this, "清空全部数据", "将删除所有网关、密钥和模型缓存，无法撤销。", "清空", () -> {
-                            App.store.providers.clear();
-                            App.store.keys.clear();
-                            App.store.models.clear();
-                            App.store.pings.clear();
-                            App.saveAsync();
-                            render();
-                        }); break;
-                        case 3: showHelp(); break;
-                        default:
-                            DialogX.message(this, "关于",
-                                    "网关密钥管家 " + BuildConfig.VERSION_NAME
-                                            + "\n\n批量检测 / 管理 AI 网关密钥。\n"
-                                            + "智能导入 · 同地址自动归类 · 三协议自动适配 · 9 种导出格式。",
-                                    "好");
-                            break;
-                    }
-                }).show();
+        M3.MenuItem[] items = {
+                M3.item("备份 / 导出全部数据", R.drawable.ic_save, "写成 JSON，可再导入回来", false),
+                M3.item("分享备份", R.drawable.ic_share),
+                M3.item("使用指南", R.drawable.ic_help),
+                M3.item("关于", R.drawable.ic_search),
+                M3.divider(),
+                M3.item("清空全部数据", R.drawable.ic_delete, null, true)
+        };
+        M3.menu(this, "更多", items, null, null, i -> {
+            switch (i) {
+                case 0: saveToFile("gateway-backup.json", App.store.toJsonString()); break;
+                case 1: ShareKit.shareText(this, App.store.toJsonString(), "gateway-backup.json"); break;
+                case 2: showHelp(); break;
+                case 3:
+                    showAbout();
+                    break;
+                default:
+                    M3.danger(this, "清空全部数据", "将删除所有网关、密钥和模型缓存，无法撤销。", "全部清空", () -> {
+                        App.store.providers.clear();
+                        App.store.keys.clear();
+                        App.store.models.clear();
+                        App.store.pings.clear();
+                        App.saveAsync();
+                        render();
+                        U.toast(this, "已清空");
+                    });
+                    break;
+            }
+        }).show();
+    }
+
+    private void showAbout() {
+        LinearLayout box = U.col(this);
+        LinearLayout card = U.row(this);
+        TextView logo = U.bold(this, "GW", 18, 0xFF0B1526);
+        logo.setGravity(Gravity.CENTER);
+        logo.setBackground(U.grad(U.PRIMARY, 0xFF7FB0FF, 16, this));
+        card.addView(logo, U.lp(U.dp(this, 56), U.dp(this, 56)));
+        LinearLayout txt = U.col(this);
+        TextView name = U.bold(this, "网关密钥管家", 16, U.TEXT);
+        TextView ver = U.tv(this, "版本 " + BuildConfig.VERSION_NAME + " · Android 7.0+", 11.5f, U.TEXT3);
+        ver.setPadding(0, U.dp(this, 3), 0, 0);
+        txt.addView(name);
+        txt.addView(ver);
+        LinearLayout.LayoutParams tlp = U.lp(0, -2, 1f);
+        tlp.leftMargin = U.dp(this, 14);
+        card.addView(txt, tlp);
+        box.addView(card);
+        TextView desc = U.tv(this, "批量检测 / 管理 AI 网关密钥。\n智能导入 · 同地址自动归类 · 三协议自动适配 · 9 种导出格式。\n\n所有数据只保存在本机。",
+                12.5f, U.TEXT2);
+        desc.setLineSpacing(U.dp(this, 4), 1f);
+        box.addView(desc, hpad(0, 16, 0, 0));
+        box.addView(actionRow("复制项目地址", R.drawable.ic_copy, false,
+                () -> U.copy(this, "https://github.com/yz8023/ApiGatewayTool",
+                        "已复制项目地址")));
+        M3.Sheet s = M3.Sheet.build(this).title("关于").body(box);
+        s.actions("好", () -> s.dismiss(), null, null);
+        s.show();
     }
 
     private void chooseProtocol(final Model.Provider p) {
         final String[] modes = {"自动（推荐）", "chat/completions", "responses", "anthropic messages"};
         String cur = p.apiMode == null ? "" : p.apiMode;
         int sel = cur.equals("chat") ? 1 : cur.equals("responses") ? 2 : cur.equals("anthropic") ? 3 : 0;
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("接口协议")
-                .setSingleChoiceItems(modes, sel, (d, w) -> {
-                    p.apiMode = w == 1 ? "chat" : w == 2 ? "responses" : w == 3 ? "anthropic" : "";
-                    App.saveAsync();
-                    render();
-                    d.dismiss();
-                    U.toast(this, "已切换：" + modes[w]);
-                }).show();
+        M3.singleChoice(this, "接口协议", modes, sel, i -> {
+            p.apiMode = i == 1 ? "chat" : i == 2 ? "responses" : i == 3 ? "anthropic" : "";
+            App.saveAsync();
+            render();
+            U.toast(this, "已切换：" + modes[i]);
+        }).show();
     }
 
     private void keyMenu(final Model.Provider p, final Model.Key k) {
-        String[] items = {"复制密钥", "查看完整密钥", "编辑密钥", "立即检测", "删除密钥"};
-        new android.app.AlertDialog.Builder(this)
-                .setItems(items, (d, i) -> {
-                    switch (i) {
-                        case 0: U.copy(this, k.value, "已复制密钥"); break;
-                        case 1: DialogX.message(this, "完整密钥", k.value, "好"); U.copy(this, k.value, "已复制"); break;
-                        case 2:
-                            DialogX.input(this, "编辑密钥", "Key 值", k.value, false, false, txt -> {
-                                k.value = txt.trim();
-                                App.saveAsync();
-                                render();
-                            });
-                            break;
-                        case 3: probeSingle(p, k); break;
-                        case 4:
-                            DialogX.confirm(this, "删除密钥", "删除该密钥？", "删除", () -> {
-                                App.store.keys.remove(k);
-                                App.saveAsync();
-                                render();
-                            });
-                            break;
-                    }
-                }).show();
+        M3.MenuItem[] items = {
+                M3.item("复制密钥", R.drawable.ic_copy, U.ellipsize(k.value, 26), false),
+                M3.item("查看完整密钥", R.drawable.ic_visibility),
+                M3.item("编辑密钥", R.drawable.ic_create),
+                M3.item("立即检测", R.drawable.ic_bolt),
+                M3.item("删除密钥", R.drawable.ic_delete, null, true)
+        };
+        M3.menu(this, "密钥操作", items, null, null, i -> {
+            switch (i) {
+                case 0: U.copy(this, k.value, "已复制密钥"); break;
+                case 1:
+                    M3.Sheet.build(this).title("完整密钥")
+                            .body(monoBox(k.value, 90))
+                            .actions("复制", () -> U.copy(this, k.value, "已复制"), null, null)
+                            .show();
+                    break;
+                case 2:
+                    DialogX.input(this, "编辑密钥", "Key 值", k.value, false, false, txt -> {
+                        k.value = txt.trim();
+                        App.saveAsync();
+                        render();
+                    });
+                    break;
+                case 3: probeSingle(p, k); break;
+                default:
+                    M3.danger(this, "删除密钥", "删除该密钥？此操作无法撤销。", "删除", () -> {
+                        App.store.keys.remove(k);
+                        App.saveAsync();
+                        render();
+                    });
+                    break;
+            }
+        }).show();
     }
 
     /* ================== 编辑 ================== */
 
     private void editProvider(final Model.Provider p) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = U.dp(this, 22);
-        box.setPadding(pad, pad, pad, U.dp(this, 6));
+        LinearLayout box = U.col(this);
 
-        box.addView(textSmall("配置名称"));
+        box.addView(U.section(this, "配置名称"));
         final EditText name = DialogX.field(this, "如 sub.omniai.cc", p == null ? "" : p.name, false);
-        box.addView(name, U.lpm(this, -1, -2, 4));
+        box.addView(name, U.lpm(this, -1, -2, 6));
 
-        box.addView(textSmall("网关地址（base_url）"));
+        box.addView(U.section(this, "网关地址 base_url"), U.lpm(this, -1, -2, 14));
         final EditText url = DialogX.field(this, "https://sub.omniai.cc/v1", p == null ? "" : p.url, false);
-        box.addView(url, U.lpm(this, -1, -2, 4));
+        box.addView(url, U.lpm(this, -1, -2, 6));
 
-        box.addView(textSmall("密钥（一行一个）"));
+        box.addView(U.section(this, "密钥（一行一个）"), U.lpm(this, -1, -2, 14));
         final EditText keys = DialogX.field(this, "sk-xxxx\nsk-yyyy", "", true);
-        box.addView(keys, U.lpm(this, -1, -2, 4));
+        box.addView(keys, U.lpm(this, -1, -2, 6));
+        box.addView(U.tv(this, "同一个域名的密钥会自动归到一组；已存在的密钥不会重复添加。",
+                11.5f, U.TEXT3), U.lpm(this, -1, -2, 8));
 
-        DialogX.custom(this, p == null ? "新增网关" : "编辑网关", box, "保存", (dlg, w) -> {
-            String n = name.getText().toString().trim();
-            String u = SmartParser.normalizeUrl(url.getText().toString());
-            if (u == null) { U.toast(this, "网关地址无效"); return; }
-            if (n.isEmpty()) n = SmartParser.deriveName(u);
-            Model.Provider target;
-            if (p == null) {
-                target = new Model.Provider(App.uid("p"), n, u);
-                target.hostGroup = SmartParser.hostOf(u);
-                App.store.providers.add(target);
-            } else {
-                target = p;
-                target.name = n;
-                target.url = u;
-                target.hostGroup = SmartParser.hostOf(u);
-            }
-            int added = addKeyLines(target, keys.getText().toString());
-            App.saveAsync();
-            expandedId = target.id;
-            render();
-            U.toast(this, added > 0 ? ("已保存，新增 " + added + " 个密钥") : "已保存");
-            if (added > 0 && App.store.settings.autoProbeOnImport) probeKeys(target, App.store.keysOf(target.id));
-        }, null, null);
+        M3.Sheet.build(this)
+                .title(p == null ? "新增网关" : "编辑网关")
+                .body(box)
+                .actions("保存", () -> {
+                    String n = name.getText().toString().trim();
+                    String u = SmartParser.normalizeUrl(url.getText().toString());
+                    if (u == null) { U.toast(this, "网关地址无效，请检查"); return; }
+                    if (n.isEmpty()) n = SmartParser.deriveName(u);
+                    Model.Provider target;
+                    if (p == null) {
+                        target = new Model.Provider(App.uid("p"), n, u);
+                        target.hostGroup = SmartParser.hostOf(u);
+                        App.store.providers.add(target);
+                    } else {
+                        target = p;
+                        target.name = n;
+                        target.url = u;
+                        target.hostGroup = SmartParser.hostOf(u);
+                    }
+                    int added = addKeyLines(target, keys.getText().toString());
+                    App.saveAsync();
+                    expandedId = target.id;
+                    render();
+                    M3.LastDialog.dismissAll();
+                    U.toast(this, added > 0 ? ("已保存，新增 " + added + " 个密钥") : "已保存");
+                    if (added > 0 && App.store.settings.autoProbeOnImport)
+                        probeKeys(target, App.store.keysOf(target.id));
+                }, "取消", null)
+                .show();
     }
 
     private int addKeyLines(Model.Provider target, String txt) {
@@ -781,12 +1212,18 @@ public class MainActivity extends Activity {
     }
 
     private void addKey(final Model.Provider p) {
-        DialogX.input(this, "添加密钥到 " + p.name, "sk-... （多行用换行分隔）", "", false, true, txt -> {
-            int added = addKeyLines(p, txt);
-            App.saveAsync();
-            render();
-            U.toast(this, "已添加 " + added + " 个密钥");
-        });
+        final EditText et = DialogX.field(this, "sk-...\n支持多行，一行一个", "", true);
+        M3.Sheet.build(this).title("添加密钥")
+                .subtitle("添加到「" + p.name + "」")
+                .body(et)
+                .actions("添加", () -> {
+                    int added = addKeyLines(p, et.getText().toString());
+                    App.saveAsync();
+                    render();
+                    M3.LastDialog.dismissAll();
+                    U.toast(this, added == 0 ? "没有新增密钥（可能已存在）" : "已添加 " + added + " 个密钥");
+                }, "取消", null)
+                .show();
     }
 
     private void addModel(final Model.Provider p) {
@@ -816,7 +1253,7 @@ public class MainActivity extends Activity {
         }
         if (removed == 0) { U.toast(this, "没有测出不可用的模型"); return; }
         final int rm = removed;
-        DialogX.confirm(this, "清理失效模型", "将移除 " + rm + " 个已测出不可用的模型（未测过的保留）。", "清理", () -> {
+        M3.danger(this, "清理失效模型", "将移除 " + rm + " 个已测出不可用的模型（未测过的保留）。", "清理", () -> {
             App.store.models.put(p.id, keep);
             App.saveAsync();
             render();
@@ -828,8 +1265,14 @@ public class MainActivity extends Activity {
 
     private void setBusy(boolean b) {
         busy = b;
-        runPanel.setVisibility(b ? View.VISIBLE : View.GONE);
+        setBusyUi(true);
         if (!b) progress.setProgress(0);
+    }
+
+    /** 进度面板只在「检测后停在该页」时显示 */
+    private void setBusyUi(boolean show) {
+        boolean visible = show && (page == PAGE_KEYS || page == PAGE_MODELS);
+        runPanel.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
     private void probeGroup(List<Model.Provider> ps) {
@@ -953,78 +1396,41 @@ public class MainActivity extends Activity {
 
     /* ================== 设置 / 指南 ================== */
 
-    private void showSettings() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = U.dp(this, 22);
-        box.setPadding(pad, pad, pad, U.dp(this, 6));
-
-        final TextView concV = U.tv(this, "并发数 " + App.store.settings.concurrency, 13, U.TEXT);
-        concV.setTypeface(Typeface.DEFAULT_BOLD);
-        box.addView(concV);
-        final android.widget.SeekBar sb = new android.widget.SeekBar(this);
-        sb.setMax(31);
-        sb.setProgress(Math.max(0, App.store.settings.concurrency - 1));
-        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(android.widget.SeekBar s2, int p, boolean f) {
-                App.store.settings.concurrency = p + 1;
-                concV.setText("并发数 " + (p + 1));
-            }
-            public void onStartTrackingTouch(android.widget.SeekBar s2) {}
-            public void onStopTrackingTouch(android.widget.SeekBar s2) {}
-        });
-        box.addView(sb);
-        box.addView(textSmall("越大越快；网络不稳建议 6~10，稳定可拉到 24~32"));
-
-        box.addView(textSmall("超时（秒）"));
-        final EditText to = DialogX.field(this, "6", String.valueOf(App.store.settings.timeoutSec), false);
-        LinearLayout.LayoutParams toLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, U.dp(this, 52));
-        toLp.topMargin = U.dp(this, 6);
-        to.setLayoutParams(toLp);
-        to.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        box.addView(to, U.lpm(this, -1, -2, 4));
-
-        final CheckBox probe = new CheckBox(this);
-        probe.setText("用 /models 快速探活");
-        probe.setTextColor(U.TEXT2);
-        probe.setTextSize(13);
-        probe.setChecked(App.store.settings.probeModelsEndpoint);
-        box.addView(probe, U.lpm(this, -1, -2, 8));
-
-        final CheckBox auto = new CheckBox(this);
-        auto.setText("导入后自动检测");
-        auto.setTextColor(U.TEXT2);
-        auto.setTextSize(13);
-        auto.setChecked(App.store.settings.autoProbeOnImport);
-        box.addView(auto);
-
-        box.addView(sectionRow("诊断", null, null));
-        box.addView(button("查看崩溃 / 诊断日志", R.drawable.ic_help, v -> {
-            String log = Crash.read();
-            DialogX.textBox(this, "诊断日志",
-                    Crash.deviceInfo() + "\n\n" + (log.isEmpty() ? "没有崩溃记录" : log),
-                    "复制日志", null);
-        }));
-
-        DialogX.custom(this, "设置", box, "保存", (d, w) -> {
-            try { App.store.settings.timeoutSec = Math.max(1, Integer.parseInt(to.getText().toString().trim())); } catch (Exception ignored) {}
-            App.store.settings.probeModelsEndpoint = probe.isChecked();
-            App.store.settings.autoProbeOnImport = auto.isChecked();
-            App.saveAsync();
-            U.toast(this, "已保存 · 并发 " + App.store.settings.concurrency + " · 超时 " + App.store.settings.timeoutSec + "s");
-        }, null, null);
+    private void showHelp() {
+        String[][] secs = {
+                {"一、导入", "点右下角「导入」自动读剪贴板，粘贴任意内容；长按「导入」从手机选文件；"
+                        + "其它 app 里选中文本也可以直接分享过来。指向同一个域名的密钥会自动归到一组，"
+                        + "已存在的网关会追加密钥而不是重复创建。"},
+                {"二、检测", "分组标题右侧「全测」只测某一组；密钥行的闪电按钮可单独重测。"
+                        + "绿=可用，黄=受限（限流/额度/协议不同），红=失效。会自动适配 chat / responses / anthropic 协议。"},
+                {"三、视图", "「密钥」页顶部分段切换密钥 / 模型；筛选 chip 过滤状态；"
+                        + "顶栏眼睛图标切换密钥明文 / 打码；排序图标循环切换可用率 / 延迟 / 名称。"},
+                {"四、导出", "底部「导出」页：选网关、勾选只要可用的，9 种格式点一下就能复制，"
+                        + "也可以存成文件，直接粘到 Claude Code / Codex / 各个脚本里。"}
+        };
+        LinearLayout box = U.col(this);
+        for (String[] sc : secs) {
+            box.addView(U.bold(this, sc[0], 13.5f, U.TEXT), U.lpm(this, -1, -2, 14));
+            TextView body = U.tv(this, sc[1], 12.5f, U.TEXT2);
+            body.setLineSpacing(U.dp(this, 4), 1f);
+            box.addView(body, U.lpm(this, -1, -2, 5));
+        }
+        M3.Sheet.build(this).title("使用指南")
+                .subtitle("4 步上手 · 全部数据只存在本机")
+                .body(box)
+                .actions("开始用", null, null, null)
+                .show();
     }
 
-    private void showHelp() {
-        String help = "一、导入\n点右下角「导入」自动读剪贴板，粘贴任意内容；长按「导入」从手机选文件；"
-                + "其它 app 里选中文本也可以直接分享过来。\n"
-                + "指向同一个域名的密钥会自动归到一组，已存在的网关会追加密钥而不是重复创建。\n\n"
-                + "二、检测\n点分组标题右侧「全测」可只测某一组；密钥行的闪电图标可单独重测。\n"
-                + "绿=可用，黄=受限（限流/额度/协议不同），红=失效。会自动适配 chat / responses / anthropic 协议。\n\n"
-                + "三、视图\n顶部「密钥 / 模型」分段切换；筛选 chip 过滤状态；眼睛图标切换密钥明文/打码；"
-                + "排序图标循环切换可用率 / 延迟 / 名称。\n\n"
-                + "四、导出\n底部导航「导出」，9 种格式点一下即复制，也可存成文件或分享。";
-        DialogX.message(this, "使用指南", help, "开始用");
+    /** 详情弹层用的一行：左标签 右值 */
+    private View infoRow(String label, String value, int valueColor) {
+        LinearLayout r = U.row(this);
+        r.setPadding(U.dp(this, 16), U.dp(this, 14), U.dp(this, 16), U.dp(this, 14));
+        r.addView(U.tv(this, label, 12.5f, U.TEXT3), U.lp(0, -2, 1f));
+        TextView v = U.tv(this, value, 13, valueColor);
+        v.setGravity(Gravity.RIGHT);
+        v.setMaxLines(3);
+        r.addView(v, U.lp(0, -2, 1.6f));
+        return r;
     }
 }

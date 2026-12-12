@@ -11,6 +11,25 @@
         <item name="android:windowAnimationStyle">@android:style/Animation.Activity</item>
     </style>
 
+    <!-- 弹层主题：透明底 + 自带背景，避免出现系统原生灰白对话框 -->
+    <style name="Theme_Sheet" parent="@android:style/Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:colorAccent">@color/primary</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
+    <style name="Theme_Dialog" parent="Theme_Sheet" />
+    <style name="Anim_Sheet" parent="@android:style/Animation">
+        <item name="android:windowEnterAnimation">@anim/sheet_in</item>
+        <item name="android:windowExitAnimation">@anim/sheet_out</item>
+    </style>
+    <style name="Anim_Dialog" parent="@android:style/Animation">
+        <item name="android:windowEnterAnimation">@anim/dialog_in</item>
+        <item name="android:windowExitAnimation">@anim/dialog_out</item>
+    </style>
+
     <!-- Material 3 排版刻度 -->
     <style name="Text.Display" parent="">
         <item name="android:textColor">@color/on_surface</item>
@@ -72,6 +91,19 @@
         <item name="android:includeFontPadding">false</item>
         <item name="android:background">@drawable/bg_chip_neutral</item>
         <item name="android:maxLines">1</item>
+    </style>
+
+    <!-- 列表行：设置 / 菜单项 -->
+    <style name="Row" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">52dp</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingLeft">16dp</item>
+        <item name="android:paddingRight">14dp</item>
+        <item name="android:background">@drawable/bg_row</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
     </style>
 
     <!-- 文本按钮 / 填充按钮 / 图标按钮 -->

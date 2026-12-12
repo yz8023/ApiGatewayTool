@@ -37,6 +37,31 @@ public class U {
     public static final int WARN_BG = 0xFF332A14;
     public static final int BAD_BG = 0xFF3D1F1E;
 
+    /** M3 深色 tokent 之外，给弹层用的两档 */
+    public static final int SURFACE_2 = 0xFF232932;
+    public static final int SURFACE_3 = 0xFF2B323D;
+    public static final int OUTLINE = 0xFF2C333D;
+    public static final int SCRIM = 0x99000000;
+    public static final int TAB_BG = 0xFF1D232B;
+
+    /** 分区标题（M3 label-large，字距放大） */
+    public static TextView section(Context c, String text) {
+        TextView t = tv(c, text, 11, TEXT2);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLetterSpacing(0.06f);
+        return t;
+    }
+
+    /** 分组容器：圆角 + 描边，内部放若干行 */
+    public static LinearLayout group(Context c) {
+        LinearLayout l = col(c);
+        GradientDrawable d = rr(CARD2, 18, c);
+        d.setStroke(dp(c, 1), OUTLINE);
+        l.setBackground(d);
+        l.setClipToOutline(true);
+        return l;
+    }
+
     public static int dp(Context c, float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics());
     }

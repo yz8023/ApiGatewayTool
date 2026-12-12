@@ -39,13 +39,17 @@ public class ExportSheet {
         final LinkedHashSet<String> selected = new LinkedHashSet<>();
         for (final Model.Provider p : App.store.providers) {
             selected.add(p.id);
-            CheckBox cb = new CheckBox(a);
+            android.widget.Switch cb = new android.widget.Switch(a);
             int ok = 0, total = 0;
             for (Model.Key k : App.store.keys)
                 if (k.providerId.equals(p.id)) { total++; if (k.status == Model.Key.ST_OK) ok++; }
             cb.setText(p.name + "   " + ok + "/" + total + " 密钥可用");
             cb.setTextColor(U.TEXT2);
             cb.setTextSize(13);
+            cb.setShowText(false);
+            cb.setButtonDrawable(null);
+            cb.setThumbDrawable(a.getDrawable(R.drawable.bg_switch_thumb));
+            cb.setTrackDrawable(a.getDrawable(R.drawable.bg_switch_track));
             cb.setChecked(true);
             cb.setOnCheckedChangeListener((b, checked) -> {
                 if (checked) selected.add(p.id); else selected.remove(p.id);
@@ -81,6 +85,8 @@ public class ExportSheet {
         rootView.findViewById(R.id.btn_share_backup).setOnClickListener(v ->
                 ShareKit.shareText(a, App.store.toJsonString(), "gateway-backup.json"));
 
-        DialogX.custom(a, "导出 / 分享", sv, null, null, null, null);
+        M3.Sheet sheet = M3.Sheet.build(a).title("导出 / 分享").body(sv);
+        sheet.actions("关闭", null, null, null);
+        sheet.show();
     }
 }
