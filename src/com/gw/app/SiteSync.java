@@ -107,6 +107,8 @@ public class SiteSync {
         public double todayCost = -1;
         public double totalCost = -1;
         public String expiresAt = "";
+        public String createdAt = "";
+        public boolean unlimited = false;
     }
 
     public static List<RemoteKey> fetchKeys(Model.Account acc) throws Exception {
@@ -139,6 +141,9 @@ public class SiteSync {
                 k.quota = num(it, "quota");
                 k.quotaUsed = num(it, "quota_used");
                 k.expiresAt = it.optString("expires_at", "");
+                k.createdAt = it.optString("created_at", it.optString("createdAt", ""));
+                // quota <= 0 表示站点没给上限 = 不限量（不能显示成 0）
+                k.unlimited = k.quota <= 0;
                 JSONObject st = it.optJSONObject("stats");
                 if (st == null) st = it.optJSONObject("usage_stats");
                 if (st != null) {
@@ -238,6 +243,64 @@ public class SiteSync {
         return got;
     }
 
+    /**
+     * 读取账号的用量统计（总 Token / 输入 / 输出 / 缓存 / 总消费 / 请求数 / 平均耗时）。
+     * 先试 /api/v1/usage/stats?period=all，再试 /api/v1/usage/dashboard/stats；
+     * 站点不支持就保持 statOk=false，界面显示「未获取」而不是 0。
+     */
+    public static boolean fetchUsageStats(Model.Account acc) {
+        String[] paths = {"/api/v1/usage/stats?period=all", "/api/v1/usage/dashboard/stats"};
+        for (String path : paths) {
+            try {
+                String t = ensureToken(acc);
+                Net.Res r = Net.send(acc.origin() + path, "GET", null, t, 25);
+                JSONObject o = parseObj(r.body);
+                if (o == null) continue;
+                JSONObject d = o.optJSONObject("data");
+                if (d == null) d = o;
+                if (applyUsage(d, acc)) return true;
+                // 有些实现把统计挂在 data.stats 下
+                JSONObject st = d.optJSONObject("stats");
+                if (st != null && applyUsage(st, acc)) return true;
+            } catch (Exception ignored) {}
+        }
+        return false;
+    }
+
+    /** 把一段统计 JSON 写进账号；任一字段可用就算成功 */
+    static boolean applyUsage(JSONObject d, Model.Account acc) {
+        if (d == null) return false;
+        boolean any = false;
+        long total = (long) num(d, "total_tokens");
+        if (total < 0) total = (long) num(d, "totalTokens");
+        long in = (long) num(d, "total_input_tokens");
+        if (in < 0) in = (long) num(d, "input_tokens");
+        long out = (long) num(d, "total_output_tokens");
+        if (out < 0) out = (long) num(d, "output_tokens");
+        long cacheCreate = (long) num(d, "total_cache_creation_tokens");
+        long cacheRead = (long) num(d, "total_cache_read_tokens");
+        long requests = (long) num(d, "total_requests");
+        if (requests < 0) requests = (long) num(d, "request_count");
+        double cost = num(d, "total_actual_cost");
+        if (cost < 0) cost = num(d, "total_cost");
+        double today = num(d, "today_actual_cost");
+        if (today < 0) today = num(d, "today_cost");
+        double lat = num(d, "avg_latency_ms");
+        if (lat < 0) lat = num(d, "avg_latency");
+
+        if (total >= 0) { acc.statTotalTokens = total; any = true; }
+        if (in >= 0) { acc.statInTokens = in; any = true; }
+        if (out >= 0) { acc.statOutTokens = out; any = true; }
+        long cache = (cacheCreate > 0 ? cacheCreate : 0) + (cacheRead > 0 ? cacheRead : 0);
+        if (cache > 0) { acc.statCacheTokens = cache; any = true; }
+        if (requests >= 0) { acc.statRequests = requests; any = true; }
+        if (cost >= 0) { acc.statTotalCost = cost; any = true; }
+        if (today >= 0) { acc.statTodayCost = today; any = true; }
+        if (lat >= 0) { acc.statAvgLatency = lat; any = true; }
+        if (any) { acc.statAt = System.currentTimeMillis(); acc.statOk = true; }
+        return any;
+    }
+
     /** 读某个密钥在站点上的额度（/keys/{id}），返回是否拿到 */
     public static boolean fetchKeyQuota(Model.Account acc, RemoteKey rk) {
         if (rk.id == null || rk.id.isEmpty()) return false;
@@ -248,9 +311,12 @@ public class SiteSync {
             JSONObject d = o == null ? null : o.optJSONObject("data");
             if (d == null) return false;
             double q = num(d, "quota");
-            if (q >= 0) rk.quota = q;
+            rk.quota = q;
+            rk.unlimited = q <= 0;
             double qu = num(d, "quota_used");
             if (qu >= 0) rk.quotaUsed = qu;
+            rk.expiresAt = d.optString("expires_at", "");
+            rk.createdAt = d.optString("created_at", d.optString("createdAt", ""));
             JSONObject st = d.optJSONObject("stats");
             if (st != null) {
                 rk.todayCost = num(st, "today_actual_cost");
@@ -311,8 +377,9 @@ public class SiteSync {
             List<RemoteKey> remote = fetchKeys(acc);
             Map<String, String> groups = fetchGroups(acc);
             Result r = merge(store, acc, remote, groups);
-            // 账号余额顺带刷新（站点不支持就保持「未提供」）
+            // 账号余额与用量统计顺带刷新（站点不支持就保持「未获取」）
             fetchBalance(acc);
+            fetchUsageStats(acc);
             return r;
         } catch (Exception e) {
             res.ok = false;
@@ -356,6 +423,7 @@ public class SiteSync {
                 if (k == null) {
                     k = new Model.Key(App.uid("k"), p.id, rk.key);
                     k.quota = rk.quota; k.quotaUsed = rk.quotaUsed;
+                    k.createdAt = rk.createdAt; k.unlimited = rk.unlimited;
                     k.todayCost = rk.todayCost; k.totalCost = rk.totalCost;
                     k.expiresAt = rk.expiresAt;
                     k.remoteId = rk.id;
@@ -376,6 +444,9 @@ public class SiteSync {
                         changed = true;
                     }
                     if (rk.quota >= 0 && rk.quota != k.quota) { k.quota = rk.quota; changed = true; }
+                    if (rk.unlimited != k.unlimited) { k.unlimited = rk.unlimited; changed = true; }
+                    if (rk.createdAt != null && !rk.createdAt.isEmpty()
+                            && !rk.createdAt.equals(k.createdAt)) { k.createdAt = rk.createdAt; changed = true; }
                     if (rk.quotaUsed >= 0 && rk.quotaUsed != k.quotaUsed) { k.quotaUsed = rk.quotaUsed; changed = true; }
                     if (rk.todayCost >= 0 && rk.todayCost != k.todayCost) { k.todayCost = rk.todayCost; changed = true; }
                     if (rk.totalCost >= 0 && rk.totalCost != k.totalCost) { k.totalCost = rk.totalCost; changed = true; }

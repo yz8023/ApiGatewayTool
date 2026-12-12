@@ -45,6 +45,20 @@ public class Model {
         /** 余额/额度最近一次读取时间 */
         public long balAt = 0;
 
+        // ---------- 站点用量统计（来自 /api/v1/usage/stats） ----------
+        public long statTotalTokens = -1;      // 总 Token
+        public long statInTokens = -1;         // 输入
+        public long statOutTokens = -1;        // 输出
+        public long statCacheTokens = -1;      // 缓存（创建 + 读取）
+        public long statRequests = -1;         // 总请求数
+        public double statTotalCost = -1;      // 总消费
+        public double statTodayCost = -1;      // 今日消费
+        public double statAvgLatency = -1;     // 平均耗时（毫秒）
+        public long statAt = 0;                // 统计读取时间
+        public boolean statUnlimited = false;  // 站点返回的额度是「不限量」
+        /** 统计是否已从站点取到（false 时界面显示「未获取」，不显示 0） */
+        public boolean statOk = false;
+
         public Account() {}
         public Account(String id, String base, String email) {
             this.id = id; this.base = base; this.email = email;
@@ -96,6 +110,17 @@ public class Model {
                 o.put("quotaLimit", quotaLimit);
                 o.put("quotaUsed", quotaUsed);
                 o.put("balAt", balAt);
+                o.put("statTotalTokens", statTotalTokens);
+                o.put("statInTokens", statInTokens);
+                o.put("statOutTokens", statOutTokens);
+                o.put("statCacheTokens", statCacheTokens);
+                o.put("statRequests", statRequests);
+                o.put("statTotalCost", statTotalCost);
+                o.put("statTodayCost", statTodayCost);
+                o.put("statAvgLatency", statAvgLatency);
+                o.put("statAt", statAt);
+                o.put("statUnlimited", statUnlimited);
+                o.put("statOk", statOk);
             } catch (Exception ignored) {}
             return o;
         }
@@ -123,6 +148,17 @@ public class Model {
             a.quotaLimit = o.optDouble("quotaLimit", -1);
             a.quotaUsed = o.optDouble("quotaUsed", -1);
             a.balAt = o.optLong("balAt", 0);
+            a.statTotalTokens = o.optLong("statTotalTokens", -1);
+            a.statInTokens = o.optLong("statInTokens", -1);
+            a.statOutTokens = o.optLong("statOutTokens", -1);
+            a.statCacheTokens = o.optLong("statCacheTokens", -1);
+            a.statRequests = o.optLong("statRequests", -1);
+            a.statTotalCost = o.optDouble("statTotalCost", -1);
+            a.statTodayCost = o.optDouble("statTodayCost", -1);
+            a.statAvgLatency = o.optDouble("statAvgLatency", -1);
+            a.statAt = o.optLong("statAt", 0);
+            a.statUnlimited = o.optBoolean("statUnlimited", false);
+            a.statOk = o.optBoolean("statOk", false);
             return a;
         }
 
@@ -221,7 +257,9 @@ public class Model {
         public double quotaUsed = -1;  // 已用额度
         public double todayCost = -1;  // 今日花费
         public double totalCost = -1;  // 累计花费
-        public String expiresAt = "";  // 过期时间（原样）
+        public String expiresAt = "";   // 过期时间（原样，空 = 永久）
+        public String createdAt = "";    // 创建时间（原样）
+        public boolean unlimited = false; // 站点标注的额度不限量
 
         public double balance = -1;   // 若网关提供余额
         public String balanceText = "";
@@ -256,6 +294,8 @@ public class Model {
                 o.put("todayCost", todayCost);
                 o.put("totalCost", totalCost);
                 o.put("expiresAt", expiresAt == null ? "" : expiresAt);
+                o.put("createdAt", createdAt == null ? "" : createdAt);
+                o.put("unlimited", unlimited);
                 o.put("balance", balance);
                 o.put("balanceText", balanceText == null ? "" : balanceText);
             } catch (Exception ignored) {}
@@ -283,6 +323,8 @@ public class Model {
             k.todayCost = o.optDouble("todayCost", -1);
             k.totalCost = o.optDouble("totalCost", -1);
             k.expiresAt = o.optString("expiresAt", "");
+            k.createdAt = o.optString("createdAt", "");
+            k.unlimited = o.optBoolean("unlimited", false);
             k.balance = o.optDouble("balance", -1);
             k.balanceText = o.optString("balanceText", "");
             return k;

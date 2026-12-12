@@ -26,6 +26,7 @@ import com.gw.app.ui.AccountKeys;
 import com.gw.app.ui.DialogX;
 import com.gw.app.ui.ImportSheet;
 import com.gw.app.ui.M3;
+import com.gw.app.ui.Metrics;
 import com.gw.app.ui.ScriptRunner;
 import com.gw.app.ui.ShareKit;
 import com.gw.app.ui.U;
@@ -969,11 +970,18 @@ public class MainActivity extends Activity {
               .append(':').append(a.balance).append(':').append(a.quotaLimit)
               .append(':').append(a.loggedIn())
               .append(':').append(a.scriptStatus).append(':').append(a.scriptAt)
-              .append(':').append(a.autoSync).append('|');
+              .append(':').append(a.autoSync)
+              .append(':').append(a.statOk).append(':').append(a.statTotalTokens)
+              .append(':').append(a.statInTokens).append(':').append(a.statOutTokens)
+              .append(':').append(a.statCacheTokens).append(':').append(a.statRequests)
+              .append(':').append(a.statTotalCost).append(':').append(a.statAvgLatency)
+              .append(':').append(a.statAt).append('|');
             // 该账号下密钥的状态也要纳入，否则「可用 3 个」不会跟着检测结果变
             for (Model.Key k : App.store.keysOf(providerIdOf(a))) {
                 sb.append(k.id).append(',').append(k.status).append(',')
-                  .append(k.quota).append(',').append(k.quotaUsed).append(';');
+                  .append(k.quota).append(',').append(k.quotaUsed).append(',')
+                  .append(k.unlimited).append(',').append(k.createdAt).append(',')
+                  .append(k.expiresAt).append(',').append(k.note).append(';');
             }
             sb.append('|');
         }
@@ -1012,7 +1020,8 @@ public class MainActivity extends Activity {
             return;
         }
 
-        list.addView(U.section(this, "站点账号（点表头展开 / 收起）"), hpad(4, 20, 4, 0));
+        list.addView(accountsOverview(), U.lpm(this, -1, -2, 10));
+        list.addView(U.section(this, "站点账号（点表头展开 / 收起）"), hpad(4, 18, 4, 0));
         for (final Model.Account a : App.store.accounts) {
             list.addView(accountCard(inf, a), U.lpm(this, -1, -2, 8));
         }
@@ -1026,6 +1035,114 @@ public class MainActivity extends Activity {
                 + "· 站点上删除的密钥，下次同步会从本机一并移除；手动导入的密钥不受影响\n"
                 + "· 同步只读取，不会修改站点上的任何设置", 11.5f, U.TEXT3));
         list.addView(tips, hpad(0, 14, 0, 0));
+    }
+
+    /* ================== 账号页数据统计 ================== */
+
+    /** 汇总所有账号的统计（只累加真的取到数据的账号） */
+    private final class Total {
+        long tokens, in, out, cache, reqs;
+        double cost, todayCost, latSum;
+        int latN, accOk, accTotal, keyTotal, keyOk, unlimited;
+        boolean any;
+    }
+
+    private Total totals() {
+        Total t = new Total();
+        for (Model.Account a : App.store.accounts) {
+            t.accTotal++;
+            if (a.loggedIn()) t.accOk++;
+            if (a.statOk) {
+                t.any = true;
+                if (a.statTotalTokens > 0) t.tokens += a.statTotalTokens;
+                if (a.statInTokens > 0) t.in += a.statInTokens;
+                if (a.statOutTokens > 0) t.out += a.statOutTokens;
+                if (a.statCacheTokens > 0) t.cache += a.statCacheTokens;
+                if (a.statRequests > 0) t.reqs += a.statRequests;
+                if (a.statTotalCost >= 0) t.cost += a.statTotalCost;
+                if (a.statTodayCost > 0) t.todayCost += a.statTodayCost;
+                if (a.statAvgLatency >= 0) { t.latSum += a.statAvgLatency; t.latN++; }
+            }
+            for (Model.Key k : App.store.keysOf(providerIdOf(a))) {
+                t.keyTotal++;
+                if (k.status == Model.Key.ST_OK) t.keyOk++;
+                if (k.unlimited || k.quota <= 0) t.unlimited++;
+            }
+        }
+        if (t.tokens == 0 && t.in == 0 && t.out == 0) t.any = false;
+        return t;
+    }
+
+    /** 账号页顶部「总数据统计」 */
+    private View accountsOverview() {
+        Total t = totals();
+        String sub = t.any
+                ? (t.latN > 0 ? "平均耗时 " + Metrics.dur(t.latSum / t.latN) : "跨全部账号累计")
+                : "站点未提供统计";
+        View[] cells = new View[]{
+                Metrics.box(this, "总 Token", t.any ? Metrics.tok(t.tokens) : "—",
+                        t.any ? "输入 " + Metrics.tok(t.in) + " · 输出 " + Metrics.tok(t.out) : "同步后自动获取",
+                        U.PRIMARY),
+                Metrics.box(this, "总消费", t.any ? Metrics.money(t.cost) : "—",
+                        t.todayCost > 0 ? "今日 " + Metrics.money(t.todayCost) : "累计",
+                        U.OK),
+                Metrics.box(this, "总请求数", t.any && t.reqs > 0 ? String.valueOf(t.reqs) : "—",
+                        t.any && t.reqs > 0 && t.tokens > 0
+                                ? "均 " + Metrics.tok(Math.round((double) t.tokens / t.reqs)) + "/次" : "全部账号",
+                        U.TEXT),
+                Metrics.box(this, "缓存 Token", t.any && t.cache > 0 ? Metrics.tok(t.cache) : "—",
+                        t.any && t.tokens > 0 && t.cache > 0
+                                ? "占 " + Math.round(t.cache * 100.0 / Math.max(1, t.tokens + t.cache)) + "%" : "创建 + 读取",
+                        U.ACCENT),
+                Metrics.box(this, "账号 / 在线", t.accOk + " / " + t.accTotal,
+                        t.accTotal == 0 ? "还没有账号" : "登录态正常", t.accOk > 0 ? U.OK : U.WARN),
+                Metrics.box(this, "可用密钥", t.keyOk + " / " + t.keyTotal,
+                        t.unlimited > 0 ? "含 " + t.unlimited + " 个不限量" : "全部账号合计",
+                        t.keyOk > 0 ? U.OK : U.BAD),
+        };
+        return Metrics.section(this, "总数据统计", sub, Metrics.grid(this, cells));
+    }
+
+    /** 单个账号的统计块（展开后） */
+    private View accountStatBlock(Model.Account a) {
+        String sub = a.statOk
+                ? (a.statAt > 0 ? "读取于 " + App.ts(a.statAt) : "站点用量")
+                : "站点未提供统计";
+        View[] cells = new View[]{
+                Metrics.box(this, "总 Token", a.statOk ? Metrics.tok(a.statTotalTokens) : "—",
+                        a.statOk ? "输入 " + Metrics.tok(a.statInTokens) + " · 输出 " + Metrics.tok(a.statOutTokens) : "未获取",
+                        U.PRIMARY),
+                Metrics.box(this, "缓存 Token", a.statOk && a.statCacheTokens > 0 ? Metrics.tok(a.statCacheTokens) : "—",
+                        a.statOk && a.statCacheTokens > 0 ? "创建 + 读取" : "站点未返回", U.ACCENT),
+                Metrics.box(this, "总消费", a.statOk ? Metrics.money(a.statTotalCost) : "—",
+                        a.statOk && a.statTodayCost > 0 ? "今日 " + Metrics.money(a.statTodayCost) : "累计", U.OK),
+                Metrics.box(this, "总请求数", a.statOk && a.statRequests > 0 ? String.valueOf(a.statRequests) : "—",
+                        a.statOk && a.statRequests > 0 ? "次调用" : "未获取", U.TEXT),
+                Metrics.box(this, "平均耗时", a.statOk ? Metrics.dur(a.statAvgLatency) : "—",
+                        a.statOk && a.statAvgLatency >= 0 ? "每次请求" : "站点未返回", U.WARN),
+                Metrics.box(this, "密钥额度合计", Metrics.quotaSummary(App.store.keysOf(providerIdOf(a))),
+                        unlimitedHint(a), U.PRIMARY),
+        };
+        return Metrics.section(this, "数据统计", sub, Metrics.grid(this, cells));
+    }
+
+    /** 「另有 N 个不限量」提示；没有就返回 null */
+    private String unlimitedHint(Model.Account a) {
+        int n = 0;
+        for (Model.Key k : App.store.keysOf(providerIdOf(a)))
+            if (k.unlimited || k.quota <= 0) n++;
+        return n == 0 ? null : "另有 " + n + " 个不限量";
+    }
+
+    /** 收起态一行统计摘要 */
+    private String statLine(Model.Account a) {
+        if (!a.statOk) return "用量统计：未获取（同步时自动尝试）";
+        StringBuilder sb = new StringBuilder();
+        sb.append("Token ").append(Metrics.tok(a.statTotalTokens))
+          .append("（输入 ").append(Metrics.tok(a.statInTokens))
+          .append(" / 输出 ").append(Metrics.tok(a.statOutTokens)).append("）");
+        if (a.statCacheTokens > 0) sb.append(" · 缓存 ").append(Metrics.tok(a.statCacheTokens));
+        return sb.toString();
     }
 
     /**
@@ -1151,6 +1268,12 @@ public class MainActivity extends Activity {
                 sum.setOnClickListener(v -> toggleAccount(a));
                 card.addView(sum);
             }
+            // 用量摘要：收起时也能看见总 Token / 消费
+            TextView stat = U.tv(this, statLine(a), 10.5f, a.statOk ? U.TEXT2 : U.TEXT3);
+            stat.setMaxLines(2);
+            stat.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            stat.setPadding(0, U.dp(this, 4), 0, 0);
+            card.addView(stat);
             // 脚本状态：收起态也要能看见「脚本成没成功」
             String scriptTag = scriptStatusLine(a);
             if (!scriptTag.isEmpty()) {
@@ -1211,6 +1334,23 @@ public class MainActivity extends Activity {
             logRow.setOnClickListener(v -> showScriptLog(accLog));
             card.addView(logRow);
         }
+
+        // ---------- 账号数据统计（展开后完整版） ----------
+        card.addView(accountStatBlock(a), hpad(0, 12, 0, 0));
+
+        // ---------- 该账号自己的密钥（与密钥页分开） ----------
+        List<Model.Key> ownKeys = pid.isEmpty()
+                ? new java.util.ArrayList<>() : App.store.keysOf(pid);
+        LinearLayout keyHead = new LinearLayout(this);
+        keyHead.setOrientation(LinearLayout.HORIZONTAL);
+        keyHead.setGravity(Gravity.CENTER_VERTICAL);
+        keyHead.addView(U.bold(this, "该账号的密钥", 12.5f, U.TEXT), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView kc = U.tv(this, ownKeys.size() + " 个 · 与密钥页分开", 10f, U.TEXT3);
+        kc.setMaxLines(1);
+        keyHead.addView(kc);
+        card.addView(keyHead, hpad(0, 14, 0, 6));
+        card.addView(Metrics.keyList(this, ownKeys));
 
         // ---------- 余额 / 额度 ----------
         LinearLayout stats = new LinearLayout(this);
@@ -2821,6 +2961,9 @@ public class MainActivity extends Activity {
 
     /** 菜单里显示该密钥当前额度 */
     private String quotaLabel(Model.Key k) {
+        if (k.unlimited || k.quota <= 0) {
+            return k.quotaUsed > 0 ? "不限量 · 已用 " + money(k.quotaUsed) : "不限量（站点未设上限）";
+        }
         if (k.quota > 0) {
             double left = k.quota - Math.max(0, k.quotaUsed);
             return "剩余 " + money(left) + " / " + money(k.quota);

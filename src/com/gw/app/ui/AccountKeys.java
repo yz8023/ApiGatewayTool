@@ -36,20 +36,27 @@ public class AccountKeys {
         LinearLayout sum = new LinearLayout(act);
         sum.setOrientation(LinearLayout.HORIZONTAL);
         sum.setPadding(0, 0, 0, U.dp(act, 6));
-        int ok = 0;
+        int ok = 0, unl = 0;
         double quota = 0, used = 0;
         for (Model.Key k : keys) {
             if (k.status == Model.Key.ST_OK) ok++;
-            if (k.quota > 0) { quota += k.quota; used += Math.max(0, k.quotaUsed); }
+            if (k.unlimited || k.quota <= 0) unl++;
+            else { quota += k.quota; used += Math.max(0, k.quotaUsed); }
         }
-        sum.addView(cell(act, "可用 / 全部", ok + " / " + keys.size(), U.OK), weight(act));
+        sum.addView(cell(act, "可用 / 全部", ok + " / " + keys.size(), U.OK,
+                keys.size() == 0 ? "还没有密钥" : "本地同步结果"), weight(act));
         if (quota > 0) {
             double left = quota - used;
-            sum.addView(cell(act, "剩余额度", money(left) + " / " + money(quota),
-                    left <= 0 ? U.BAD : U.PRIMARY), weight(act, true));
+            sum.addView(cell(act, "剩余额度",
+                    Metrics.money(left) + " / " + Metrics.money(quota),
+                    left <= 0 ? U.BAD : U.PRIMARY,
+                    unl > 0 ? "另有 " + unl + " 个不限量" : null), weight(act, true));
+        } else if (unl > 0) {
+            sum.addView(cell(act, "额度", unl + " 个不限量", U.PRIMARY, "无上限"), weight(act, true));
         }
         if (a.balance >= 0) {
-            sum.addView(cell(act, "账户余额", money(a.balance), U.OK), weight(act, true));
+            sum.addView(cell(act, "账户余额", Metrics.money(a.balance), U.OK,
+                    a.balAt > 0 ? App.ts(a.balAt) + " 读取" : null), weight(act, true));
         }
         box.addView(sum);
 
@@ -65,8 +72,14 @@ public class AccountKeys {
             t.setPadding(0, U.dp(act, 14), 0, 0);
             rows.addView(t);
         }
-        for (Model.Key k : keys) {
-            rows.addView(keyRow(act, k), spacer(act));
+        for (int i = 0; i < keys.size(); i++) {
+            View row = Metrics.keyRow(act, keys.get(i), i == keys.size() - 1);
+            LinearLayout wrap = new LinearLayout(act);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.setBackgroundResource(R.drawable.bg_key_row);
+            wrap.setPadding(U.dp(act, 12), U.dp(act, 4), U.dp(act, 12), U.dp(act, 4));
+            wrap.addView(row);
+            rows.addView(wrap, spacer(act));
         }
 
         M3.Sheet sheet = M3.Sheet.build(act)
@@ -85,14 +98,28 @@ public class AccountKeys {
     }
 
     private static View cell(Activity a, String label, String value, int color) {
+        return cell(a, label, value, color, null);
+    }
+
+    /** 标签 / 数值 /（可选）小字补充：三栏对齐，长文案不再把数值挤下一行 */
+    private static View cell(Activity a, String label, String value, int color, String sub) {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         TextView l = U.tv(a, label, 10.5f, U.TEXT3);
+        l.setMaxLines(1);
+        l.setEllipsize(android.text.TextUtils.TruncateAt.END);
         box.addView(l);
         TextView v = U.bold(a, value, 13f, color);
         v.setMaxLines(1);
-        box.addView(v, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        box.addView(v, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (sub != null) {
+            TextView s2 = U.tv(a, sub, 9.5f, U.TEXT3);
+            s2.setMaxLines(1);
+            s2.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            box.addView(s2);
+        }
         return box;
     }
 
@@ -112,81 +139,6 @@ public class AccountKeys {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = U.dp(a, 8);
         return lp;
-    }
-
-    /** 一行密钥：备注 / 分组 / 额度 / 状态 */
-    private static View keyRow(final Activity act, final Model.Key k) {
-        LinearLayout row = new LinearLayout(act);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setBackgroundResource(R.drawable.bg_key_row);
-        row.setPadding(U.dp(act, 12), U.dp(act, 10), U.dp(act, 12), U.dp(act, 10));
-
-        LinearLayout top = new LinearLayout(act);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(top);
-
-        String title = k.note != null && !k.note.isEmpty() ? k.note : k.shortValue();
-        TextView name = U.bold(act, title, 12.5f, k.enabled ? U.TEXT : U.TEXT3);
-        name.setMaxLines(1);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        String st = k.remoteStatus == null || k.remoteStatus.isEmpty() ? "" : k.remoteStatus;
-        TextView chip = U.tv(act, stLabel(st, k.status), 10.5f, stColor(st, k.status));
-        chip.setMaxLines(1);
-        top.addView(chip);
-
-        // 额度：已用 / 总额
-        StringBuilder sub = new StringBuilder();
-        if (k.quota > 0) {
-            double left = k.quota - Math.max(0, k.quotaUsed);
-            sub.append("额度 ").append(money(left)).append(" / ").append(money(k.quota));
-            if (k.quotaUsed >= 0) sub.append("（已用 ").append(money(k.quotaUsed)).append("）");
-        } else if (k.quotaUsed >= 0) {
-            sub.append("已用 ").append(money(k.quotaUsed));
-        }
-        if (k.todayCost >= 0) {
-            if (sub.length() > 0) sub.append(" · ");
-            sub.append("今日 ").append(money(k.todayCost));
-        }
-        if (k.totalCost >= 0) {
-            if (sub.length() > 0) sub.append(" · ");
-            sub.append("累计 ").append(money(k.totalCost));
-        }
-        if (k.groupName != null && !k.groupName.isEmpty()) {
-            if (sub.length() > 0) sub.append(" · ");
-            sub.append(k.groupName);
-        }
-        if (!k.enabled) {
-            if (sub.length() > 0) sub.append(" · ");
-            sub.append("已在本机停用");
-        }
-        TextView subTv = U.tv(act, sub.length() == 0 ? k.shortValue() : sub.toString(), 11f, U.TEXT3);
-        subTv.setMaxLines(1);
-        subTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        row.addView(subTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // 额度进度条（有总额度时）
-        if (k.quota > 0) {
-            LinearLayout track = new LinearLayout(act);
-            track.setBackgroundResource(R.drawable.bg_progress);
-            int pct = (int) Math.max(0, Math.min(100, Math.round(
-                    Math.max(0, k.quotaUsed) / k.quota * 100)));
-            View fill = new View(act);
-            fill.setBackgroundResource(R.drawable.bg_filled);
-            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, U.dp(act, 4), Math.max(1, pct));
-            LinearLayout.LayoutParams rest = new LinearLayout.LayoutParams(0, U.dp(act, 4), Math.max(1, 100 - pct));
-            track.addView(fill, flp);
-            View spacer = new View(act);
-            track.addView(spacer, rest);
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, U.dp(act, 4));
-            tlp.topMargin = U.dp(act, 8);
-            row.addView(track, tlp);
-        }
-        return row;
     }
 
     private static String stLabel(String remote, int status) {

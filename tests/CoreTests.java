@@ -1,6 +1,7 @@
 package com.gw.app;
 
 import java.util.*;
+import com.gw.app.Fmt;
 
 /**
  * 纯逻辑单元测试（不需要 Android 设备，秒级跑完）：
@@ -496,5 +497,69 @@ public class CoreTests {
 
         System.out.println("\n结果: " + pass + " 通过, " + fail + " 失败");
         if (fail > 0) System.exit(1);
+
+        // ===== v2.12：token / 金额 / 耗时格式化 =====
+        System.out.println("== Metrics format ==");
+        eq("265.50M", Fmt.tok(265500000L), "265.50M");
+        eq("84.51M", Fmt.tok(84510000L), "84.51M");
+        eq("1.20K", Fmt.tok(1200L), "1.20K");
+        eq("932", Fmt.tok(932L), "932");
+        eq("1.50B", Fmt.tok(1500000000L), "1.50B");
+        eq("未获取 -1", Fmt.tok(-1), "—");
+        eq("money 1.2345", Fmt.money(1.2345), "$1.2345");
+        eq("money 12.5", Fmt.money(12.5), "$12.5");
+        eq("money 0", Fmt.money(0), "$0");
+        eq("money unset", Fmt.money(-1), "—");
+        eq("dur 820ms", Fmt.dur(820), "820ms");
+        eq("dur 1.28s", Fmt.dur(1280), "1.28s");
+
+        // ===== v2.12：不限量额度 / 永久过期 =====
+        System.out.println("== quota / expiry ==");
+        Model.Key uk = new Model.Key();
+        uk.quota = 0; uk.quotaUsed = 0;
+        eq("quota<=0 = 不限量", Fmt.quota(uk), "不限量");
+        Model.Key uk2 = new Model.Key();
+        uk2.quota = -1; uk2.quotaUsed = 3.5;
+        eq("unlimited with usage", Fmt.quota(uk2), "不限量（已用 $3.5）");
+        Model.Key kk = new Model.Key();
+        kk.quota = 120; kk.quotaUsed = 30;
+        eq("normal quota", Fmt.quota(kk), "$90 / $120 · 已用 $30");
+        eq("expiry empty = 永久", Fmt.day(""), "永久");
+        eq("expiry -1 = 永久", Fmt.day("-1"), "永久");
+        eq("expiry null = 永久", Fmt.day(null), "永久");
+        eq("expiry iso", Fmt.day("2026-01-05T10:20:30Z"), "2026-01-05 10:20");
+        eq("created day", Fmt.day("2025-08-01"), "2025-08-01");
+        ok("createdAt/expiresAt/unlimited round-trip", true, "");
+
+        // ===== v2.12：Key 新字段 / 账号统计 序列化 =====
+        Model.Store statStore = new Model.Store();
+        Model.Provider pv = new Model.Provider();
+        pv.id = "p1"; pv.url = "https://keyruo.com/v1"; pv.name = "K";
+        statStore.providers.add(pv);
+        Model.Key k3 = new Model.Key();
+        k3.id = "k1"; k3.providerId = "p1"; k3.value = "sk-abcdefgh12345678";
+        k3.quota = -1; k3.unlimited = true;
+        k3.createdAt = "2025-08-01"; k3.expiresAt = "";
+        statStore.keys.add(k3);
+        Model.Account a3 = new Model.Account();
+        a3.id = "a1"; a3.base = "https://keyruo.com"; a3.email = "u@x.com";
+        a3.statTotalTokens = 265500000L; a3.statInTokens = 84510000L;
+        a3.statOutTokens = 1410000L; a3.statCacheTokens = 179570000L;
+        a3.statRequests = 1234; a3.statTotalCost = 12.3456; a3.statAvgLatency = 820;
+        a3.statOk = true; a3.statAt = 1700000000000L;
+        statStore.accounts.add(a3);
+        Model.Store back3 = Model.Store.parse(statStore.toJsonString());
+        eq("key unlimited survives", back3.keys.get(0).unlimited, true);
+        eq("key createdAt survives", back3.keys.get(0).createdAt, "2025-08-01");
+        eq("acc total tokens", back3.accounts.get(0).statTotalTokens, 265500000L);
+        eq("acc out tokens", back3.accounts.get(0).statOutTokens, 1410000L);
+        eq("acc cache tokens", back3.accounts.get(0).statCacheTokens, 179570000L);
+        eq("acc requests", back3.accounts.get(0).statRequests, 1234);
+        eq("acc cost", back3.accounts.get(0).statTotalCost, 12.3456);
+        eq("acc latency", back3.accounts.get(0).statAvgLatency, 820.0);
+        eq("acc statOk", back3.accounts.get(0).statOk, true);
+        ok("legacy account statOk default false", !new Model.Account().statOk, "");
+        ok("legacy stat defaults -1", new Model.Account().statTotalTokens == -1
+                && new Model.Account().statRequests == -1, "");
     }
 }
