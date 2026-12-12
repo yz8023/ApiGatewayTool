@@ -1,13 +1,19 @@
-# 网关密钥管家 v2.8（Android）
+# 网关密钥管家 v2.9（Android）
 
 批量检测 / 管理 AI 网关（中转站）的 API 密钥：粘贴任意文本自动识别网关与密钥、按地址自动归组、
 一键并发探活、9 种格式一键导出到其它 app。
 
-* 安装包：**`GatewayKeyManager-v2.8.apk`**（347 KB，Android 7.0+，已签名，含 OkHttp）
+* 安装包：**`GatewayKeyManager-v2.9.apk`**（347 KB，Android 7.0+，已签名，含 OkHttp）
 * Release：<https://github.com/yz8023/ApiGatewayTool/releases/latest>
 * 源码：`src/`，纯 Java + XML 布局，无 Gradle，**6 秒命令行出包**
 
 ---
+
+## v2.9：账号卡片可折叠 + 可加备注
+
+- 账号卡片默认收起：一行看到「备注 / 邮箱 / 余额 / 可用密钥数」，点表头展开配置与操作。
+- 每个账号可加备注（主力号、客户 A…），显示为卡片标题；折叠状态与备注都会保存。
+- 密钥检测结果回填时，收起态的「可用 N 个」立即更新。
 
 ## v2.8：界面错位/折叠修复 + 余额额度 + 账号密钥独立
 
@@ -137,7 +143,7 @@ schema / 图片 / 仓库等噪声链接自动剔除。
 
 ## 安装
 
-1. 下载 `GatewayKeyManager-v2.8.apk` 传到手机
+1. 下载 `GatewayKeyManager-v2.9.apk` 传到手机
 2. 点击安装（允许「安装未知来源应用」）
 3. 打开 → `＋导入` → 粘贴内容 → `识别并预览` → 逐组「导入这个」
 

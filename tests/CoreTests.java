@@ -360,6 +360,46 @@ public class CoreTests {
             eq("网关 accountId 往返", bq.providers.get(0).accountId, "aq");
         }
 
+        System.out.println("== 账号备注 / 折叠状态 ==");
+        {
+            Model.Store stN = new Model.Store();
+            Model.Account aN = new Model.Account("an", "https://keyruo.com", "n@x.com");
+            stN.accounts.add(aN);
+            eq("默认备注为空", aN.note, "");
+            eq("默认收起", aN.expanded, false);
+            eq("无备注时标题用邮箱+域名", aN.label(), "n@x.com · keyruo.com");
+            aN.note = "主力号";
+            eq("有备注时标题用备注", aN.label(), "主力号");
+            aN.expanded = true;
+
+            String dN = stN.toJsonString();
+            Model.Store bN = Model.Store.parse(dN);
+            eq("备注往返", bN.accounts.get(0).note, "主力号");
+            eq("展开状态往返", bN.accounts.get(0).expanded, true);
+            eq("备注影响标题（往返后）", bN.accounts.get(0).label(), "主力号");
+
+            // 收起态不显示输入框由界面测试覆盖；这里验证统计口径
+            Model.Provider pN = new Model.Provider("pn", "keyruo", "https://keyruo.com/v1");
+            pN.accountId = "an";
+            stN.providers.add(pN);
+            for (int i = 0; i < 3; i++) {
+                Model.Key kn = new Model.Key("kn" + i, "pn", "sk-nnn" + i);
+                kn.status = i == 0 ? Model.Key.ST_OK : Model.Key.ST_BAD;
+                kn.quota = 10; kn.quotaUsed = 2;
+                stN.keys.add(kn);
+            }
+            stN.invalidate();
+            int okN = 0;
+            double qN = 0, uN = 0;
+            for (Model.Key kx : stN.keysOf("pn")) {
+                if (kx.status == Model.Key.ST_OK) okN++;
+                qN += kx.quota; uN += kx.quotaUsed;
+            }
+            eq("收起态可用密钥数", okN, 1);
+            eq("收起态密钥额度合计", qN, 30.0);
+            eq("收起态已用合计", uN, 6.0);
+        }
+
         System.out.println("\n结果: " + pass + " 通过, " + fail + " 失败");
         if (fail > 0) System.exit(1);
     }

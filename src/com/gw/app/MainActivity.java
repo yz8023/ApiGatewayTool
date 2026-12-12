@@ -839,7 +839,16 @@ public class MainActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         for (Model.Account a : App.store.accounts) {
             sb.append(a.id).append(':').append(a.email).append(':').append(a.keyCount)
-              .append(':').append(a.lastError).append(':').append(a.syncedAt).append('|');
+              .append(':').append(a.lastError).append(':').append(a.syncedAt)
+              .append(':').append(a.note).append(':').append(a.expanded)
+              .append(':').append(a.balance).append(':').append(a.quotaLimit)
+              .append(':').append(a.loggedIn()).append('|');
+            // 该账号下密钥的状态也要纳入，否则「可用 3 个」不会跟着检测结果变
+            for (Model.Key k : App.store.keysOf(providerIdOf(a))) {
+                sb.append(k.id).append(',').append(k.status).append(',')
+                  .append(k.quota).append(',').append(k.quotaUsed).append(';');
+            }
+            sb.append('|');
         }
         return sb.toString();
     }
@@ -876,7 +885,7 @@ public class MainActivity extends Activity {
             return;
         }
 
-        list.addView(U.section(this, "已登录账号（每个账号独立一行配置）"), hpad(4, 20, 4, 0));
+        list.addView(U.section(this, "站点账号（点表头展开 / 收起）"), hpad(4, 20, 4, 0));
         for (final Model.Account a : App.store.accounts) {
             list.addView(accountCard(inf, a), U.lpm(this, -1, -2, 8));
         }
@@ -896,15 +905,36 @@ public class MainActivity extends Activity {
      * 一个账号 = 一行独立配置：站点 / 邮箱 / 密码 都能就地在页面上改，
      * 保存、同步、删除各自独立，不用先关掉前一个账号。
      */
+    /**
+     * 一个账号 = 一张可折叠卡片：
+     * 收起时只显示「备注 · 邮箱 / 站点」+ 余额 + 可用密钥数（一眼看完，多个账号也不占屏）；
+     * 展开后才是站点 / 邮箱 / 密码的就地编辑区与操作按钮。
+     */
     private View accountCard(LayoutInflater inf, final Model.Account a) {
+        final boolean open = a.expanded;
+
         LinearLayout card = U.group(this);
-        card.setBackgroundResource(R.drawable.bg_card);
+        card.setBackgroundResource(open ? R.drawable.bg_card_open : R.drawable.bg_card);
         card.setPadding(U.dp(this, 14), U.dp(this, 13), U.dp(this, 14), U.dp(this, 13));
 
-        // ---------- 头部：头像 + 站点/邮箱 + 登录态 ----------
+        // ---------- 统计（收起时也要显示） ----------
+        int kTotal = 0, kOk = 0;
+        double kQuota = 0, kUsed = 0;
+        String pid = providerIdOf(a);
+        if (!pid.isEmpty()) {
+            for (Model.Key k : App.store.keysOf(pid)) {
+                kTotal++;
+                if (k.status == Model.Key.ST_OK) kOk++;
+                if (k.quota > 0) { kQuota += k.quota; kUsed += Math.max(0, k.quotaUsed); }
+            }
+        }
+
+        // ---------- 头部（点击折叠 / 展开） ----------
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setClickable(true);
+        head.setOnClickListener(v -> toggleAccount(a));
         card.addView(head);
 
         TextView mono = U.bold(this, initial(a.email != null && !a.email.isEmpty() ? a.email : a.label()),
@@ -917,33 +947,104 @@ public class MainActivity extends Activity {
 
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        head.addView(titles, tlp);
-        TextView site = U.bold(this, a.origin().replaceFirst("^https?://", ""), 13.5f, U.TEXT);
+        head.addView(titles, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        // 标题优先显示账号备注
+        String title = a.note != null && !a.note.isEmpty()
+                ? a.note : a.origin().replaceFirst("^https?://", "");
+        TextView site = U.bold(this, title, 13.5f, U.TEXT);
         site.setMaxLines(1);
         site.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titles.addView(site);
-        TextView who = U.tv(this, a.email, 11.5f, U.TEXT3);
+
+        // 副行：邮箱 · 站点（有备注时两个都要能看见）
+        String sub = (a.email == null ? "" : a.email);
+        if (a.note != null && !a.note.isEmpty()) sub = sub + " · " + a.origin().replaceFirst("^https?://", "");
+        TextView who = U.tv(this, sub, 11.5f, U.TEXT3);
         who.setMaxLines(1);
         who.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titles.addView(who, hpad(0, 2, 0, 0));
 
+        // 收起时把余额 / 可用密钥数放在头部右侧，展开时右上是登录态 + 展开箭头
+        LinearLayout side = new LinearLayout(this);
+        side.setOrientation(LinearLayout.VERTICAL);
+        side.setGravity(Gravity.END);
         final boolean in = a.loggedIn();
-        // 不显示「剩几分」：令牌 20 分钟静默自动续期，用户只需要看到是否已登录
-        TextView badge = U.tv(this, in ? "已登录" : "未登录", 11.5f, in ? U.OK : U.TEXT3);
-        badge.setMaxLines(1);
-        head.addView(badge, U.lpm(this, -2, -2, 0));
+
+        if (!open) {
+            TextView bal = U.bold(this, a.balance >= 0 ? money(a.balance) : "—", 13f,
+                    a.balance >= 0 ? U.OK : U.TEXT3);
+            bal.setMaxLines(1);
+            bal.setGravity(Gravity.END);
+            side.addView(bal);
+            TextView kline = U.tv(this, kOk + "/" + kTotal + " 可用" + (in ? "" : " · 未登录"),
+                    10.5f, in ? U.TEXT3 : U.TEXT3);
+            kline.setMaxLines(1);
+            kline.setGravity(Gravity.END);
+            side.addView(kline, hpad(0, 2, 0, 0));
+        } else {
+            TextView badge = U.tv(this, in ? "已登录" : "未登录", 11.5f, in ? U.OK : U.TEXT3);
+            badge.setMaxLines(1);
+            badge.setGravity(Gravity.END);
+            side.addView(badge);
+        }
+        head.addView(side, U.lpm(this, -2, -2, 0));
+
+        ImageView arrow = new ImageView(this);
+        arrow.setImageResource(open ? R.drawable.ic_expand_less : R.drawable.ic_expand_more);
+        arrow.setImageTintList(android.content.res.ColorStateList.valueOf(open ? U.PRIMARY : U.TEXT2));
+        arrow.setPadding(U.dp(this, 9), U.dp(this, 9), U.dp(this, 9), U.dp(this, 9));
+        arrow.setContentDescription(open ? "收起" : "展开");
+        arrow.setOnClickListener(v -> toggleAccount(a));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(U.dp(this, 30), U.dp(this, 30));
+        alp.leftMargin = U.dp(this, 4);
+        head.addView(arrow, alp);
+
+        // 展开箭头后面留一个「备注」小提示：收起时就靠这行文案体现可点
+        if (!open) {
+            // 收起状态下一行摘要：额度 / 上次同步
+            StringBuilder sb = new StringBuilder();
+            if (kQuota > 0) sb.append("密钥额度 ").append(money(kQuota - kUsed)).append(" / ").append(money(kQuota));
+            else if (a.quotaLimit > 0) sb.append("账户额度 ").append(money(a.quotaLimit - Math.max(0, a.quotaUsed)));
+            if (a.lastError != null && !a.lastError.isEmpty()) {
+                if (sb.length() > 0) sb.append(" · ");
+                sb.append("同步失败：").append(a.lastError);
+            } else if (a.syncedAt > 0) {
+                if (sb.length() > 0) sb.append(" · ");
+                sb.append("同步于 ").append(App.ts(a.syncedAt));
+            }
+            if (sb.length() > 0) {
+                TextView sum = U.tv(this, sb.toString(), 10.5f,
+                        (a.lastError != null && !a.lastError.isEmpty()) ? U.BAD : U.TEXT3);
+                sum.setMaxLines(1);
+                sum.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                sum.setPadding(0, U.dp(this, 8), 0, 0);
+                sum.setClickable(true);
+                sum.setOnClickListener(v -> toggleAccount(a));
+                card.addView(sum);
+            }
+            return card;
+        }
+
+        // ================= 以下只在展开时出现 =================
+        // ---------- 备注 ----------
+        final EditText edNote = DialogX.field(this, "备注（例如：主力号 / 客户 A）", a.note, false);
+        card.addView(configLabel("备注"));
+        LinearLayout noteRow = new LinearLayout(this);
+        noteRow.setOrientation(LinearLayout.HORIZONTAL);
+        noteRow.addView(edNote, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        noteRow.addView(button("保存备注", R.drawable.ic_save, v -> {
+            a.note = edNote.getText().toString().trim();
+            App.saveAsync();
+            lastStructKey = null;
+            render();
+            U.toast(this, "备注已保存");
+        }), new LinearLayout.LayoutParams(U.dp(this, 104), ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(noteRow);
 
         // ---------- 余额 / 额度 ----------
-        int kTotal = 0;
-        double kQuota = 0, kUsed = 0;
-        String pid = providerIdOf(a);
-        if (!pid.isEmpty()) {
-            for (Model.Key k : App.store.keysOf(pid)) {
-                kTotal++;
-                if (k.quota > 0) { kQuota += k.quota; kUsed += Math.max(0, k.quotaUsed); }
-            }
-        }
         LinearLayout stats = new LinearLayout(this);
         stats.setOrientation(LinearLayout.HORIZONTAL);
         stats.setPadding(0, U.dp(this, 12), 0, 0);
@@ -964,7 +1065,7 @@ public class MainActivity extends Activity {
                     left <= 0 ? U.BAD : U.PRIMARY, true));
             any = true;
         } else if (kTotal > 0) {
-            stats.addView(statBox("密钥", kTotal + " 个", U.TEXT2, true));
+            stats.addView(statBox("可用密钥", kOk + " / " + kTotal, kOk > 0 ? U.OK : U.BAD, true));
             any = true;
         }
         if (any) card.addView(stats);
@@ -1036,7 +1137,7 @@ public class MainActivity extends Activity {
             line = "上次同步失败：" + a.lastError;
             lineColor = U.BAD;
         } else if (kTotal > 0 && a.syncedAt > 0) {
-            line = "上次同步 " + App.ts(a.syncedAt) + " · 本站 " + kTotal + " 个密钥";
+            line = "上次同步 " + App.ts(a.syncedAt) + " · 本站 " + kTotal + " 个密钥，可用 " + kOk;
         } else {
             line = "还没同步过，点「保存并同步」抓取密钥与余额";
         }
@@ -1048,7 +1149,7 @@ public class MainActivity extends Activity {
         row1.setPadding(0, U.dp(this, 10), 0, 0);
         row1.setWeightSum(2f);
         row1.addView(button("保存并同步", R.drawable.ic_sync, v -> {
-            if (!applyAccountEdits(a, edSite, edMail, edPass)) return;
+            if (!applyAccountEdits(a, edSite, edMail, edPass, edNote)) return;
             editAccountInlineSaved(a);
         }), weightOnly());
         row1.addView(button("查看密钥", R.drawable.ic_key, v -> {
@@ -1062,7 +1163,7 @@ public class MainActivity extends Activity {
         row2.setWeightSum(2f);
         row2.setPadding(0, U.dp(this, 8), 0, 0);
         row2.addView(button("保存配置", R.drawable.ic_save, v -> {
-            if (applyAccountEdits(a, edSite, edMail, edPass)) {
+            if (applyAccountEdits(a, edSite, edMail, edPass, edNote)) {
                 App.save();
                 lastStructKey = null;
                 render();
@@ -1077,11 +1178,21 @@ public class MainActivity extends Activity {
         auth.setPadding(0, U.dp(this, 10), 0, U.dp(this, 2));
         auth.setClickable(true);
         auth.setOnClickListener(v -> {
-            if (!applyAccountEdits(a, edSite, edMail, edPass)) return;
+            if (!applyAccountEdits(a, edSite, edMail, edPass, edNote)) return;
             if (in) logoutAccount(a); else loginAccount(a);
         });
         card.addView(auth);
         return card;
+    }
+
+    /** 折叠 / 展开某个账号卡片（立即生效，不依赖后台渲染） */
+    private void toggleAccount(Model.Account a) {
+        a.expanded = !a.expanded;
+        App.saveAsync();
+        lastStructKey = null;
+        final int y = scroll.getScrollY();
+        render();
+        ui.post(() -> scroll.scrollTo(0, y));
     }
 
     /** 余额/额度小格；second=true 时左边留间距 */
@@ -1154,6 +1265,15 @@ public class MainActivity extends Activity {
 
     /** 把页面上改过的三个值写回账号；有改动就返回 true */
     private boolean applyAccountEdits(Model.Account a, EditText edSite, EditText edMail, EditText edPass) {
+        return applyAccountEdits(a, edSite, edMail, edPass, null);
+    }
+
+    private boolean applyAccountEdits(Model.Account a, EditText edSite, EditText edMail,
+                                      EditText edPass, EditText edNote) {
+        if (edNote != null) {
+            String n = edNote.getText().toString().trim();
+            if (!n.equals(a.note == null ? "" : a.note)) { a.note = n; }
+        }
         String site = edSite.getText().toString().trim();
         String mail = edMail.getText().toString().trim();
         String pw = edPass.getText().toString();
@@ -1278,6 +1398,7 @@ public class MainActivity extends Activity {
             base = App.store.accounts.get(App.store.accounts.size() - 1).origin();
         }
         Model.Account a = new Model.Account(App.uid("a"), base, "");
+        a.expanded = true;          // 新加的直接展开，方便立刻填账号密码
         App.store.accounts.add(a);
         lastStructKey = null;
         render();

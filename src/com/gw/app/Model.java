@@ -23,6 +23,10 @@ public class Model {
         public long syncedAt;
         public int keyCount;
         public String lastError = "";
+        /** 账号备注（自己起的名，例如「主力号」「客户 A」），显示在账号卡片标题 */
+        public String note = "";
+        /** 账号卡片是否展开（就地编辑区）。收起时只显示备注/邮箱/余额/可用密钥数 */
+        public boolean expanded = false;
         /** 站点余额（USD），-1 表示站点没返回 */
         public double balance = -1;
         /** 账户总额度与已用（部分站点有），-1 表示没有 */
@@ -70,6 +74,8 @@ public class Model {
                 o.put("tokenAt", tokenAt); o.put("syncedAt", syncedAt);
                 o.put("keyCount", keyCount);
                 o.put("lastError", lastError == null ? "" : lastError);
+                o.put("note", note == null ? "" : note);
+                o.put("expanded", expanded);
                 o.put("balance", balance);
                 o.put("quotaLimit", quotaLimit);
                 o.put("quotaUsed", quotaUsed);
@@ -89,6 +95,8 @@ public class Model {
             a.syncedAt = o.optLong("syncedAt", 0);
             a.keyCount = o.optInt("keyCount", 0);
             a.lastError = o.optString("lastError", "");
+            a.note = o.optString("note", "");
+            a.expanded = o.optBoolean("expanded", false);
             a.balance = o.optDouble("balance", -1);
             a.quotaLimit = o.optDouble("quotaLimit", -1);
             a.quotaUsed = o.optDouble("quotaUsed", -1);
@@ -107,6 +115,7 @@ public class Model {
 
         public String label() {
             String host = origin().replaceFirst("^https?://", "");
+            if (note != null && !note.isEmpty()) return note;
             return email == null || email.isEmpty() ? host : email + " · " + host;
         }
     }
