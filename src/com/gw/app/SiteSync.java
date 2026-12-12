@@ -267,6 +267,44 @@ public class SiteSync {
 
     /* ==================== 合并进本地 ==================== */
 
+    /** 抓取原始数据（不合并），供脚本加工后再走 merge */
+    public static List<RemoteKey> fetchForScript(Model.Account acc) throws Exception {
+        return fetchKeys(acc);
+    }
+
+    /** 把脚本加工后的 JSON 数组转成 RemoteKey 列表 */
+    public static List<RemoteKey> parseRemoteKeys(String json) {
+        List<RemoteKey> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(json);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject it = arr.optJSONObject(i);
+                if (it == null) continue;
+                RemoteKey k = new RemoteKey();
+                k.id = it.optString("id", "");
+                k.name = it.optString("name", it.optString("note", ""));
+                k.key = it.optString("key", it.optString("value", ""));
+                Object g = it.opt("group_id");
+                k.groupId = g == null || g == JSONObject.NULL ? "" : String.valueOf(g);
+                k.groupName = it.optString("group_name", it.optString("groupName", ""));
+                k.status = it.optString("status", "");
+                k.quota = num(it, "quota");
+                k.quotaUsed = num(it, "quota_used");
+                k.todayCost = num(it, "today_actual_cost");
+                k.totalCost = num(it, "total_actual_cost");
+                k.expiresAt = it.optString("expires_at", "");
+                if (!k.key.isEmpty()) out.add(k);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    /** 合并一组远程密钥（脚本路径用） */
+    public static Result mergeOnly(Model.Store store, Model.Account acc, List<RemoteKey> remote) {
+        Map<String, String> groups = fetchGroups(acc);
+        return merge(store, acc, remote, groups);
+    }
+
     public static Result sync(Model.Store store, Model.Account acc) {
         Result res = new Result();
         try {

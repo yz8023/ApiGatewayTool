@@ -13,6 +13,7 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -25,6 +26,7 @@ import com.gw.app.ui.AccountKeys;
 import com.gw.app.ui.DialogX;
 import com.gw.app.ui.ImportSheet;
 import com.gw.app.ui.M3;
+import com.gw.app.ui.ScriptRunner;
 import com.gw.app.ui.ShareKit;
 import com.gw.app.ui.U;
 
@@ -71,7 +73,10 @@ public class MainActivity extends Activity {
     private int tab = TAB_KEYS;
     private int filter = 0;          // 0 全部 1 可用 2 受限 3 不可用 4 未检测
     private boolean reveal = false;
-    private int sort = 0;            // 0 默认(按健康度) 1 延迟 2 名称
+    private int sort = 0;            // 见 SORT_NAMES
+    private static final String[] SORT_NAMES = {
+            "默认排序（按可用率）", "按延迟排序", "按名称排序",
+            "按剩余额度排序", "按密钥数量排序"};
     private String expandedId = null;
     private boolean busy = false;
 
@@ -247,8 +252,8 @@ public class MainActivity extends Activity {
     }
 
     private void cycleSort() {
-        sort = (sort + 1) % 3;
-        U.toast(this, sort == 0 ? "默认排序（按可用率）" : sort == 1 ? "按延迟排序" : "按名称排序");
+        sort = (sort + 1) % SORT_NAMES.length;
+        U.toast(this, SORT_NAMES[sort]);
         render();
     }
 
@@ -547,8 +552,18 @@ public class MainActivity extends Activity {
         int shown = 0;
         for (java.util.Map.Entry<String, List<Model.Provider>> e : groups.entrySet()) {
             List<Model.Provider> ps = new ArrayList<>(e.getValue());
-            if (sort == 1) java.util.Collections.sort(ps, (a, b2) -> Long.compare(avgLatency(a.id), avgLatency(b2.id)));
-            else if (sort == 2) java.util.Collections.sort(ps, (a, b2) -> a.name.compareToIgnoreCase(b2.name));
+            if (sort == 1) {
+                java.util.Collections.sort(ps, (a, b2) -> Long.compare(avgLatency(a.id), avgLatency(b2.id)));
+            } else if (sort == 2) {
+                java.util.Collections.sort(ps, (a, b2) -> a.name.compareToIgnoreCase(b2.name));
+            } else if (sort == 3) {
+                // 剩余额度少的排前面：快用尽的先看见
+                java.util.Collections.sort(ps, (a, b2) -> Double.compare(
+                        remainingQuota(a.id), remainingQuota(b2.id)));
+            } else if (sort == 4) {
+                java.util.Collections.sort(ps, (a, b2) ->
+                        App.store.keysOf(b2.id).size() - App.store.keysOf(a.id).size());
+            }
 
             List<Model.Provider> visible = new ArrayList<>();
             for (Model.Provider p : ps) if (matchesFilter(p)) visible.add(p);
@@ -565,8 +580,11 @@ public class MainActivity extends Activity {
             }
             for (Model.Provider p : visible) {
                 View card = providerCard(inf, p);
-                if (card.getParent() == null) list.addView(card, insertAt);
-                else if (list.indexOfChild(card) != insertAt) list.addView(card, insertAt);
+                // 已经在树里的视图必须先 detach 才能再 addView：
+                // 直接 addView 一个已有父容器的 View 会触发 IllegalStateException（真机切排序时出现）。
+                ViewParent vp = card.getParent();
+                if (vp instanceof ViewGroup) ((ViewGroup) vp).removeView(card);
+                list.addView(card, Math.min(insertAt, list.getChildCount()));
                 insertAt++;
                 shown++;
             }
@@ -581,10 +599,35 @@ public class MainActivity extends Activity {
 
         // insertAt 之后的都是本轮没出现的旧卡片（被筛选或已删除）：移出树，缓存保留
         while (list.getChildCount() > insertAt) list.removeViewAt(list.getChildCount() - 1);
+        refreshAllToggleTags();
 
         View footer = inf.inflate(R.layout.item_footer, list, false);
         footer.findViewById(R.id.btn_add_provider).setOnClickListener(v -> editProvider(null));
         list.addView(footer);
+    }
+
+    /**
+     * 卡片被复用到另一个网关后，点击回调里捕获的 id 会过期：统一用 tag 标记当前归属，
+     * 保证「点表头展开 / 收起」永远作用于屏幕上这张卡片对应的网关。
+     */
+    private void refreshAllToggleTags() {
+        for (int i = 0; i < list.getChildCount(); i++) {
+            final View c = list.getChildAt(i);
+            final View head = c.findViewById(R.id.head);
+            if (head == null) continue;
+            Object tag = head.getTag(R.id.tag_provider);
+            if (tag == null) continue;
+            final String pid = String.valueOf(tag);
+            View.OnClickListener toggle = v -> {
+                if (App.store.provider(pid) == null) return;
+                expandedId = pid.equals(expandedId) ? null : pid;
+                collapseNow(c);
+                render();
+            };
+            head.setOnClickListener(toggle);
+            View ex = c.findViewById(R.id.btn_expand);
+            if (ex != null) ex.setOnClickListener(toggle);
+        }
     }
 
     /** https://sub.omniai.cc/v1 → sub.omniai.cc/v1 */
@@ -604,6 +647,16 @@ public class MainActivity extends Activity {
             if (filter == 4 && k.status == Model.Key.ST_UNKNOWN) return true;
         }
         return filter == 4 && ks.isEmpty();
+    }
+
+    /** 该网关下所有限额度密钥的剩余额度合计（没有额度返回 Double.MAX_VALUE，排到最后） */
+    private double remainingQuota(String providerId) {
+        double left = 0;
+        boolean any = false;
+        for (Model.Key k : App.store.keysOf(providerId)) {
+            if (k.quota > 0) { left += Math.max(0, k.quota - Math.max(0, k.quotaUsed)); any = true; }
+        }
+        return any ? left : Double.MAX_VALUE;
     }
 
     private long avgLatency(String providerId) {
@@ -795,6 +848,9 @@ public class MainActivity extends Activity {
         LinearLayout g3 = U.group(this);
         g3.addView(actionRow("站点账号（自动抓取密钥）", R.drawable.ic_sync, false,
                 () -> setPage(PAGE_ACCOUNTS)));
+        g3.addView(divider());
+        g3.addView(actionRow("共用 JS 脚本（适配站点接口）", R.drawable.ic_key,
+                !App.store.settings.sharedScript.trim().isEmpty(), this::editSharedScript));
         g3.addView(divider());
         g3.addView(actionRow("备份 / 导出全部数据", R.drawable.ic_save, false,
                 () -> saveToFile("gateway-backup.json", App.store.toJsonString())));
@@ -1173,6 +1229,20 @@ public class MainActivity extends Activity {
         row2.addView(button("删除账号", R.drawable.ic_delete, v -> confirmRemoveAccount(a)), weightMargin(8));
         card.addView(row2);
 
+        // 脚本：每个账号默认跟随共用脚本，可单独覆盖
+        String eff = Scripts.effective(a, App.store);
+        String scriptLabel = (a.script != null && !a.script.trim().isEmpty())
+                ? "JS 脚本（本账号独立，" + a.script.length() + " 字符）"
+                : (eff.isEmpty() ? "JS 脚本（未设置，可使用共用脚本）"
+                        : "JS 脚本（使用共用脚本，" + eff.length() + " 字符）");
+        TextView scriptRow = U.tv(this, scriptLabel, 11.5f, U.PRIMARY);
+        scriptRow.setGravity(Gravity.CENTER);
+        scriptRow.setPadding(0, U.dp(this, 8), 0, U.dp(this, 2));
+        scriptRow.setClickable(true);
+        final Model.Account accScript = a;
+        scriptRow.setOnClickListener(v -> editAccountScript(accScript));
+        card.addView(scriptRow);
+
         TextView auth = U.tv(this, in ? "退出登录（只影响这个账号）" : "单独登录这个账号", 11.5f, U.PRIMARY);
         auth.setGravity(Gravity.CENTER);
         auth.setPadding(0, U.dp(this, 10), 0, U.dp(this, 2));
@@ -1465,24 +1535,150 @@ public class MainActivity extends Activity {
 
     /** 后台同步 + 进度提示 */
     private void syncAccount(final Model.Account a, final boolean autoProbe) {
-        U.toast(this, "正在登录 " + a.origin().replaceFirst("^https?://", "") + " …");
+        final String script = Scripts.effective(a, App.store);
+        U.toast(this, "正在登录 " + a.origin().replaceFirst("^https?://", "")
+                + (script.isEmpty() ? " …" : " （含脚本）…"));
         new Thread(() -> {
-            final SiteSync.Result r = SiteSync.sync(App.store, a);
-            App.saveAsync();
+            // 1) 先用内置逻辑抓取；失败但有脚本时再交给脚本兜底
+            List<SiteSync.RemoteKey> remote = null;
+            String builtinErr = null;
+            try {
+                remote = SiteSync.fetchForScript(a);
+            } catch (Exception e) {
+                builtinErr = e.getMessage() == null ? "抓取失败" : e.getMessage();
+            }
+            final List<SiteSync.RemoteKey> fRemote = remote;
+            final String fErr = builtinErr;
+
+            if (script.isEmpty()) {
+                final SiteSync.Result r = fRemote == null
+                        ? errResult(a, fErr) : SiteSync.mergeOnly(App.store, a, fRemote);
+                finishSync(a, r, autoProbe);
+                return;
+            }
+
+            // 2) 有脚本：在主线程跑 WebView，把结果带回来再合并
             ui.post(() -> {
-                lastStructKey = null;
-                render();
-                if (!r.ok) {
-                    U.toast(this, "同步失败：" + r.error);
-                    return;
-                }
-                U.toast(this, r.summary());
-                if (autoProbe && App.store.settings.autoProbeOnImport) {
-                    List<Model.Key> ks = App.store.keysOf(r.providerId);
-                    if (!ks.isEmpty()) probeAllKeys(ks, "正在检测 " + a.email);
-                }
+                String keysJson = keysToJson(fRemote);
+                String input = Scripts.inputJson(a, keysJson);
+                ScriptRunner.run(this, input, script, (out, raw) -> {
+                    new Thread(() -> {
+                        SiteSync.Result r;
+                        if (out != null && out.error != null && fRemote == null) {
+                            r = errResult(a, out.error);          // 内置失败 + 脚本也失败
+                        } else {
+                            List<SiteSync.RemoteKey> list = fRemote;
+                            if (out != null) {
+                                if (out.keysJson != null) {
+                                    List<SiteSync.RemoteKey> fromScript = SiteSync.parseRemoteKeys(out.keysJson);
+                                    if (!fromScript.isEmpty()) list = fromScript;
+                                }
+                                if (!Double.isNaN(out.balance)) { a.balance = out.balance; a.balAt = System.currentTimeMillis(); }
+                                if (!Double.isNaN(out.quota)) a.quotaLimit = out.quota;
+                                if (!Double.isNaN(out.quotaUsed)) a.quotaUsed = out.quotaUsed;
+                            }
+                            r = list == null ? errResult(a, fErr) : SiteSync.mergeOnly(App.store, a, list);
+                        }
+                        finishSync(a, r, autoProbe);
+                    }, "site-sync-merge").start();
+                });
             });
         }, "site-sync").start();
+    }
+
+    private SiteSync.Result errResult(Model.Account a, String err) {
+        SiteSync.Result r = new SiteSync.Result();
+        r.ok = false;
+        r.error = err == null ? "同步失败" : err;
+        a.lastError = r.error;
+        return r;
+    }
+
+    private void finishSync(final Model.Account a, final SiteSync.Result r, final boolean autoProbe) {
+        App.saveAsync();
+        ui.post(() -> {
+            lastStructKey = null;
+            render();
+            if (!r.ok) {
+                U.toast(this, "同步失败：" + r.error);
+                return;
+            }
+            U.toast(this, r.summary());
+            if (autoProbe && App.store.settings.autoProbeOnImport) {
+                List<Model.Key> ks = App.store.keysOf(r.providerId);
+                if (!ks.isEmpty()) probeAllKeys(ks, "正在检测 " + a.email);
+            }
+        });
+    }
+
+    /** 把已有远程密钥序列化给脚本用 */
+    private String keysToJson(List<SiteSync.RemoteKey> list) {
+        org.json.JSONArray arr = new org.json.JSONArray();
+        if (list != null) for (SiteSync.RemoteKey k : list) {
+            org.json.JSONObject o = new org.json.JSONObject();
+            try {
+                o.put("id", k.id); o.put("name", k.name); o.put("key", k.key);
+                o.put("status", k.status); o.put("group_id", k.groupId);
+                o.put("group_name", k.groupName); o.put("quota", k.quota);
+                o.put("quota_used", k.quotaUsed);
+            } catch (Exception ignored) {}
+            arr.put(o);
+        }
+        return arr.toString();
+    }
+
+    /** 所有账号共用的脚本（账号独立脚本优先） */
+    private void editSharedScript() {
+        final EditText et = DialogX.field(this,
+                "window.__gw 里有 keys / token / balance；把结果写到 window.__gwOut",
+                App.store.settings.sharedScript, true);
+        et.setTextSize(11.5f);
+        et.setMinHeight(U.dp(this, 180));
+        LinearLayout box = U.group(this);
+        box.addView(U.tv(this, "对所有账号生效；某个账号单独设了脚本时以那个为准。\n"
+                + "输入：window.__gw = { origin, email, token, keys[] }\n"
+                + "输出：window.__gwOut = { keys:[...], balance, quota, quotaUsed }\n"
+                + "在本机沙箱运行、不允许联网，留空 = 不使用脚本。", 11f, U.TEXT3));
+        box.addView(et, hpad(0, 10, 0, 0));
+        final M3.Sheet sheet = M3.Sheet.build(this)
+                .title("共用 JS 脚本")
+                .subtitle("给所有站点账号用同一段适配脚本")
+                .body(box);
+        sheet.actions("保存", () -> {
+            App.store.settings.sharedScript = et.getText().toString();
+            App.saveAsync();
+            lastStructKey = null;
+            render();
+            sheet.dismiss();
+            U.toast(this, App.store.settings.sharedScript.trim().isEmpty()
+                    ? "已清空共用脚本" : "已保存共用脚本");
+        }, "取消", sheet::dismiss);
+        sheet.show();
+    }
+
+    /** 编辑某个账号的脚本（独立脚本，留空则用共用脚本） */
+    private void editAccountScript(final Model.Account a) {
+        final EditText et = DialogX.field(this, "window.__gw 里有 keys / token / balance；把结果写到 window.__gwOut", a.script, true);
+        et.setTextSize(11.5f);
+        et.setMinHeight(U.dp(this, 180));
+        LinearLayout box = U.group(this);
+        box.addView(U.tv(this, "输入：window.__gw = { origin, email, token, keys[] }\n"
+                + "输出：window.__gwOut = { keys:[...], balance, quota, quotaUsed }\n"
+                + "留空表示用「设置 → 共用脚本」；脚本在本机沙箱运行，不允许联网。", 11f, U.TEXT3));
+        box.addView(et, hpad(0, 10, 0, 0));
+        final M3.Sheet sheet = M3.Sheet.build(this)
+                .title("JS 脚本 · " + a.label())
+                .subtitle("用来适配站点接口差异，可独立也可共用")
+                .body(box);
+        sheet.actions("保存脚本", () -> {
+            a.script = et.getText().toString();
+            App.saveAsync();
+            lastStructKey = null;
+            render();
+            sheet.dismiss();
+            U.toast(this, a.script.trim().isEmpty() ? "已清空：这个账号改用共用脚本" : "已保存这个账号的脚本");
+        }, "取消", sheet::dismiss);
+        sheet.show();
     }
 
     /* -------- 设置页用的小组件 -------- */
@@ -2113,8 +2309,86 @@ public class MainActivity extends Activity {
         }).show();
     }
 
+    /** 一键复制所有「可用」密钥（含账号同步来的），去重，按网关分组换行 */
+    private void copyAllUsableKeys() {
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
+        for (Model.Provider p : App.store.providers) {
+            for (Model.Key k : App.store.keysOf(p.id)) {
+                if (k.status != Model.Key.ST_OK || !k.enabled) continue;
+                if (!seen.add(k.value)) continue;
+                sb.append(k.value).append('\n');
+                n++;
+            }
+        }
+        if (n == 0) { U.toast(this, "还没有检测通过的密钥"); return; }
+        U.copy(this, sb.toString().trim(), "已复制 " + n + " 个可用密钥");
+    }
+
+    /** 账号健康摘要：一句话说明每个账号在线状态、可用密钥比例、余额 */
+    private String accountHealthSummary() {
+        if (App.store.accounts.isEmpty()) return "还没有站点账号";
+        int online = 0;
+        StringBuilder sb = new StringBuilder();
+        for (Model.Account a : App.store.accounts) {
+            if (a.loggedIn()) online++;
+            String pid = providerIdOf(a);
+            int ok = 0, total = 0;
+            for (Model.Key k : App.store.keysOf(pid)) { total++; if (k.status == Model.Key.ST_OK) ok++; }
+            sb.append(ok).append('/').append(total).append(" 可用");
+            break;
+        }
+        return App.store.accounts.size() + " 个账号 · " + online + " 个在线 · " + sb;
+    }
+
+    /** 账号健康总览：账号 / 在线 / 可用密钥 / 余额 / 额度，一眼看全 */
+    private void showAccountHealth() {
+        LinearLayout box = U.group(this);
+        if (App.store.accounts.isEmpty()) {
+            box.addView(U.tv(this, "还没有站点账号，去「账号」页登录一个", 12f, U.TEXT3));
+        }
+        for (Model.Account a : App.store.accounts) {
+            LinearLayout row = U.group(this);
+            row.setBackgroundResource(R.drawable.bg_key_row);
+            row.setPadding(U.dp(this, 12), U.dp(this, 10), U.dp(this, 12), U.dp(this, 10));
+            String pid = providerIdOf(a);
+            int ok = 0, total = 0;
+            for (Model.Key k : App.store.keysOf(pid)) { total++; if (k.status == Model.Key.ST_OK) ok++; }
+            LinearLayout line1 = new LinearLayout(this);
+            line1.setOrientation(LinearLayout.HORIZONTAL);
+            TextView name = U.bold(this, a.label(), 12.5f, U.TEXT);
+            name.setMaxLines(1);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            line1.addView(name, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView st = U.tv(this, a.loggedIn() ? "在线" : "离线", 11f,
+                    a.loggedIn() ? U.OK : U.TEXT3);
+            line1.addView(st);
+            row.addView(line1);
+            StringBuilder sub = new StringBuilder();
+            sub.append(ok).append('/').append(total).append(" 可用");
+            if (a.balance >= 0) sub.append(" · 余额 ").append(money(a.balance));
+            if (a.quotaLimit > 0) sub.append(" · 额度 ")
+                    .append(money(a.quotaLimit - Math.max(0, a.quotaUsed))).append('/').append(money(a.quotaLimit));
+            if (a.lastError != null && !a.lastError.isEmpty()) sub.append(" · ").append(a.lastError);
+            row.addView(U.tv(this, sub.toString(), 11f,
+                    (a.lastError != null && !a.lastError.isEmpty()) ? U.BAD : U.TEXT3));
+            box.addView(row, hpad(0, 8, 0, 0));
+        }
+        final M3.Sheet sheet = M3.Sheet.build(this)
+                .title("账号健康总览")
+                .subtitle("在线状态 · 可用密钥 · 余额与额度")
+                .body(box);
+        sheet.actions("关闭", sheet::dismiss, "", null);
+        sheet.show();
+    }
+
     private void showOverflow() {
         M3.MenuItem[] items = {
+                M3.item("复制全部可用密钥", R.drawable.ic_copy, "只复制检测通过的", false),
+                M3.item("账号健康总览", R.drawable.ic_account, accountHealthSummary(), false),
+                M3.divider(),
                 M3.item("备份 / 导出全部数据", R.drawable.ic_save, "写成 JSON，可再导入回来", false),
                 M3.item("分享备份", R.drawable.ic_share),
                 M3.item("使用指南", R.drawable.ic_help),
@@ -2124,10 +2398,12 @@ public class MainActivity extends Activity {
         };
         M3.menu(this, "更多", items, null, null, i -> {
             switch (i) {
-                case 0: saveToFile("gateway-backup.json", App.store.toJsonString()); break;
-                case 1: ShareKit.shareText(this, App.store.toJsonString(), "gateway-backup.json"); break;
-                case 2: showHelp(); break;
-                case 3:
+                case 0: copyAllUsableKeys(); break;
+                case 1: showAccountHealth(); break;
+                case 2: saveToFile("gateway-backup.json", App.store.toJsonString()); break;
+                case 3: ShareKit.shareText(this, App.store.toJsonString(), "gateway-backup.json"); break;
+                case 4: showHelp(); break;
+                case 5:
                     showAbout();
                     break;
                 default:

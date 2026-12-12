@@ -400,6 +400,66 @@ public class CoreTests {
             eq("收起态已用合计", uN, 6.0);
         }
 
+        System.out.println("== JS 脚本：注入 / 解析 / 优先级 ==");
+        {
+            Model.Store stS = new Model.Store();
+            Model.Account aS = new Model.Account("as", "https://keyruo.com", "s@x.com");
+            aS.password = "pw"; aS.token = "tok"; aS.balance = 5; aS.quotaLimit = 10; aS.quotaUsed = 2;
+            stS.accounts.add(aS);
+
+            // 输入 JSON 带齐脚本需要的字段
+            String in = Scripts.inputJson(aS, "[{\"id\":\"r1\",\"name\":\"a\",\"key\":\"sk-1\"}]");
+            ok("输入含 token", in.contains("\"token\":\"tok\""), in);
+            ok("输入含 keys", in.contains("sk-1"), in);
+            ok("输入含余额", in.contains("\"balance\":5"), in);
+
+            // 包装脚本：注入 + 输出序列化
+            String wrapped = Scripts.wrap(in, "window.__gwOut={balance:9.5,quota:20,quotaUsed:4};");
+            ok("包装含 window.__gw", wrapped.contains("window.__gw="), "");
+            ok("包装含用户脚本", wrapped.contains("balance:9.5"), "");
+
+            // 解析对象
+            Scripts.Out o1 = Scripts.parse("{\"balance\":9.5,\"quota\":20,\"quotaUsed\":4}");
+            eq("脚本余额", o1.balance, 9.5);
+            eq("脚本额度", o1.quota, 20.0);
+            eq("脚本已用", o1.quotaUsed, 4.0);
+
+            // 解析数组 = 直接替换密钥
+            Scripts.Out o2 = Scripts.parse("[{\"id\":\"x\",\"key\":\"sk-script\",\"name\":\"脚本来\"}]");
+            ok("数组当密钥", o2.keysJson != null, "");
+            java.util.List<SiteSync.RemoteKey> fromScript = SiteSync.parseRemoteKeys(o2.keysJson);
+            eq("脚本密钥条数", fromScript.size(), 1);
+            eq("脚本密钥值", fromScript.get(0).key, "sk-script");
+            eq("脚本密钥备注", fromScript.get(0).name, "脚本来");
+
+            // 容错
+            Scripts.Out o3 = Scripts.parse("{\"error\":\"boom\"}");
+            ok("错误被识别", o3.error != null && o3.error.contains("boom"), String.valueOf(o3.error));
+            Scripts.Out o4 = Scripts.parse("这不是 json");
+            ok("非法输出有提示", o4.error != null, String.valueOf(o4.error));
+            Scripts.Out o5 = Scripts.parse(null);
+            ok("空输出不报错", o5.error == null, "");
+            eq("空输出不改余额", o5.balance, Double.NaN);
+
+            // 优先级：账号脚本 > 共用脚本
+            stS.settings.sharedScript = "// shared";
+            eq("没独立脚本时用共用", Scripts.effective(aS, stS), "// shared");
+            aS.script = "// mine";
+            eq("有独立脚本时用自己的", Scripts.effective(aS, stS), "// mine");
+            aS.script = "   ";
+            eq("只有空白也退回共用", Scripts.effective(aS, stS), "// shared");
+            stS.settings.sharedScript = "";
+            eq("都没有则为空", Scripts.effective(aS, stS), "");
+
+            // 脚本与共用脚本都能存档往返
+            aS.script = "window.__gwOut={balance:1};";
+            stS.settings.sharedScript = "// s2";
+            String dS = stS.toJsonString();
+            Model.Store bS = Model.Store.parse(dS);
+            eq("账号脚本往返", bS.accounts.get(0).script, "window.__gwOut={balance:1};");
+            eq("共用脚本往返", bS.settings.sharedScript, "// s2");
+        }
+
         System.out.println("\n结果: " + pass + " 通过, " + fail + " 失败");
         if (fail > 0) System.exit(1);
     }

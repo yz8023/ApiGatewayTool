@@ -27,6 +27,8 @@ public class Model {
         public String note = "";
         /** 账号卡片是否展开（就地编辑区）。收起时只显示备注/邮箱/余额/可用密钥数 */
         public boolean expanded = false;
+        /** 这个账号专用的 JS 脚本（留空则用设置里的共用脚本） */
+        public String script = "";
         /** 站点余额（USD），-1 表示站点没返回 */
         public double balance = -1;
         /** 账户总额度与已用（部分站点有），-1 表示没有 */
@@ -75,6 +77,7 @@ public class Model {
                 o.put("keyCount", keyCount);
                 o.put("lastError", lastError == null ? "" : lastError);
                 o.put("note", note == null ? "" : note);
+                o.put("script", script == null ? "" : script);
                 o.put("expanded", expanded);
                 o.put("balance", balance);
                 o.put("quotaLimit", quotaLimit);
@@ -96,6 +99,7 @@ public class Model {
             a.keyCount = o.optInt("keyCount", 0);
             a.lastError = o.optString("lastError", "");
             a.note = o.optString("note", "");
+            a.script = o.optString("script", "");
             a.expanded = o.optBoolean("expanded", false);
             a.balance = o.optDouble("balance", -1);
             a.quotaLimit = o.optDouble("quotaLimit", -1);
@@ -222,7 +226,8 @@ public class Model {
             JSONObject o = new JSONObject();
             try {
                 o.put("id", id); o.put("providerId", providerId); o.put("value", value);
-                o.put("note", note == null ? "" : note); o.put("enabled", enabled);
+                o.put("note", note == null ? "" : note);
+                o.put("enabled", enabled);
                 o.put("status", status); o.put("http", http); o.put("latency", latency);
                 o.put("message", message == null ? "" : message); o.put("models", models);
                 o.put("checkedAt", checkedAt); o.put("remoteId", remoteId == null ? "" : remoteId);
@@ -314,6 +319,8 @@ public class Model {
         public boolean autoProbeOnImport = true;
         public boolean exportOnlyOk = false;
         public String userAgent = "Mozilla/5.0 (Linux; Android 14) ApiGatewayTool/2.0";
+        /** 所有账号共用的 JS 脚本（账号自己的脚本优先） */
+        public String sharedScript = "";
 
         public JSONObject toJson() {
             JSONObject o = new JSONObject();
@@ -324,6 +331,7 @@ public class Model {
                 o.put("probeModels", probeModelsEndpoint);
                 o.put("autoProbe", autoProbeOnImport);
                 o.put("userAgent", userAgent);
+                o.put("sharedScript", sharedScript == null ? "" : sharedScript);
             } catch (Exception ignored) {}
             return o;
         }
@@ -337,6 +345,7 @@ public class Model {
             s.probeModelsEndpoint = o.optBoolean("probeModels", true);
             s.autoProbeOnImport = o.optBoolean("autoProbe", true);
             s.userAgent = o.optString("userAgent", s.userAgent);
+            s.sharedScript = o.optString("sharedScript", "");
             return s;
         }
     }
