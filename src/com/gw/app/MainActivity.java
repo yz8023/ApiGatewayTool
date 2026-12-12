@@ -779,6 +779,9 @@ public class MainActivity extends Activity {
 
         list.addView(U.section(this, "数据"), hpad(4, 22, 4, 0));
         LinearLayout g3 = U.group(this);
+        g3.addView(actionRow("站点账号（自动抓取密钥）", R.drawable.ic_sync, false,
+                () -> setPage(PAGE_ACCOUNTS)));
+        g3.addView(divider());
         g3.addView(actionRow("备份 / 导出全部数据", R.drawable.ic_save, false,
                 () -> saveToFile("gateway-backup.json", App.store.toJsonString())));
         g3.addView(divider());
