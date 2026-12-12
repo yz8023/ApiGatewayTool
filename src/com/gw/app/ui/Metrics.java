@@ -154,7 +154,10 @@ public final class Metrics {
         top.addView(chip);
         row.addView(top);
 
-        TextView sub = U.tv(a, "额度 " + quota(k) + " · 创建 " + dateOnly(k.createdAt)
+        // 创建时间缺失时显示「—」（不能把「没有创建时间」写成「永久」）
+        String created = dateOnly(k.createdAt);
+        if ("永久".equals(created)) created = "—";
+        TextView sub = U.tv(a, "额度 " + quota(k) + " · 创建 " + created
                 + " · 到期 " + dateOnly(k.expiresAt), 10.5f, U.TEXT3);
         sub.setMaxLines(2);
         sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -185,7 +188,7 @@ public final class Metrics {
         return box;
     }
 
-    /** 该账号密钥的额度小计：有不限量的就说「含 N 个不限量」 */
+    /** 该账号密钥的额度小计：有固定额度就显示剩余/总额，全是无上限就显示「N 个不限量」 */
     public static String quotaSummary(List<Model.Key> keys) {
         double quota = 0, used = 0;
         int unl = 0;
@@ -201,5 +204,11 @@ public final class Metrics {
             sb.append(unl).append(" 个不限量");
         }
         return sb.length() == 0 ? "—" : sb.toString();
+    }
+
+    /** 是否有固定额度（用于决定「另有 N 个不限量」这行小字要不要出现） */
+    public static boolean hasFixedQuota(List<Model.Key> keys) {
+        for (Model.Key k : keys) if (!k.unlimited && k.quota > 0) return true;
+        return false;
     }
 }

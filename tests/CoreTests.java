@@ -649,5 +649,24 @@ public class CoreTests {
         eq("statScriptName round-trip", ssBack.accounts.get(0).statScriptName, "stats.js");
         eq("statScriptAt round-trip", ssBack.accounts.get(0).statScriptAt, 1700000000000L);
         eq("statBy round-trip", ssBack.accounts.get(0).statBy, "内置统计抓取");
+
+        // ===== v2.14：密钥「创建时间缺失显示 —」/ 额度小计 =====
+        System.out.println("== v2.14 展示细节 ==");
+        Model.Key nc = new Model.Key();
+        nc.quota = 0; nc.quotaUsed = 0;
+        nc.createdAt = ""; nc.expiresAt = "";
+        eq("createdAt 空不能写成永久", Fmt.dateOnly(nc.createdAt), "永久");
+        ok("expires 空 = 永久", "永久".equals(Fmt.dateOnly(nc.expiresAt)), "");
+        java.util.List<Model.Key> allUnl = new java.util.ArrayList<>();
+        Model.Key u1 = new Model.Key(); u1.quota = 0; u1.quotaUsed = 1.5;
+        Model.Key u2 = new Model.Key(); u2.quota = -1; u2.quotaUsed = 0;
+        allUnl.add(u1); allUnl.add(u2);
+        eq("全不限量小计", com.gw.app.ui.MetricsHelper.quotaSummary(allUnl), "2 个不限量");
+        ok("全不限量时不出「另有」", !com.gw.app.ui.MetricsHelper.hasFixedQuota(allUnl), "");
+        java.util.List<Model.Key> mixed = new java.util.ArrayList<>(allUnl);
+        Model.Key f1 = new Model.Key(); f1.quota = 100; f1.quotaUsed = 40;
+        mixed.add(f1);
+        ok("混合时有固定额度", com.gw.app.ui.MetricsHelper.hasFixedQuota(mixed), "");
+        eq("混合小计", com.gw.app.ui.MetricsHelper.quotaSummary(mixed), "$60 / $100 ＋ 2 个不限量");
     }
 }

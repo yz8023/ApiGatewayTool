@@ -27,6 +27,7 @@ import com.gw.app.ui.DialogX;
 import com.gw.app.ui.ImportSheet;
 import com.gw.app.ui.M3;
 import com.gw.app.ui.Metrics;
+import com.gw.app.ui.ModelList;
 import com.gw.app.ui.ScriptRunner;
 import com.gw.app.ui.ShareKit;
 import com.gw.app.ui.U;
@@ -510,6 +511,179 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* ================== 模型页：并列密钥列表（v2.14） ================== */
+    private final ModelList.Search mSearch = new ModelList.Search();
+    private String openKeyId = null;      // 展开的密钥
+    private String focusKeyId = null;     // 搜索跳转要滚到的密钥
+    private int scrollToList = -1;        // 渲染后滚动到该子项
+
+    /** 点密钥 → 跳到模型页并自动展开、可一键测速 */
+    public void openKeyInModels(Model.Provider p, Model.Key k) {
+        if (k == null) return;
+        openKeyId = k.id;
+        focusKeyId = k.id;
+        mSearch.q = "";
+        mSearch.hits.clear();
+        mSearch.hitIndex = 0;
+        setPage(PAGE_MODELS);
+        lastStructKey = null;
+        render();
+    }
+
+    /** 从模型页触发：检测这一条密钥 */
+    public void probeKeyFromModels(ModelList.Item it) {
+        probeSingle(it.provider, it.key);
+    }
+
+    /** 单模型点即测 */
+    public void testOneModel(ModelList.Item it, String model) {
+        List<String> one = new ArrayList<>();
+        one.add(model);
+        testModelsForKey(it.provider, it.key, one);
+    }
+
+    /** 用指定密钥测一组模型（点即测 / 一键测速） */
+    private void testModelsForKey(final Model.Provider p, final Model.Key k, List<String> models) {
+        if (models == null || models.isEmpty()) { U.toast(this, "这个网关还没有模型列表"); return; }
+        U.toast(this, "开始测速：" + models.size() + " 个模型 · " + k.shortValue());
+        Engine.testModels(App.store, p, java.util.Collections.singletonList(k), models,
+                App.store.settings, new Engine.Listener() {
+                    @Override public void onKey(Model.Key key) {}
+                    @Override public void onPing(Model.Ping ping) {
+                        App.saveAsync();
+                        lastStructKey = null;
+                        render();
+                    }
+                    @Override public void onProgress(int done, int total) {}
+                    @Override public void onFinish(Engine.Summary sum) {
+                        App.saveAsync();
+                        lastStructKey = null;
+                        render();
+                        U.toast(MainActivity.this, "测速完成：可用 " + sum.ok + " / " + sum.total);
+                    }
+                });
+    }
+
+    /** 模型页的结构指纹（密钥状态/模型数/测速结果变化才重建） */
+    private String modelStructKey() {
+        StringBuilder sb = new StringBuilder();
+        for (Model.Provider p : App.store.providers) {
+            sb.append(p.id).append(':').append(p.name).append(',');
+            List<String> ms = App.store.models.get(p.id);
+            sb.append(ms == null ? 0 : ms.size()).append(',');
+            for (Model.Key k : App.store.keysOf(p.id)) {
+                sb.append(k.id).append('=').append(k.status).append('/').append(k.latency).append(';');
+            }
+        }
+        sb.append('|');
+        for (Model.Ping pg : App.store.pings) {
+            sb.append(pg.providerId).append(':').append(pg.model).append('=')
+              .append(pg.status).append('/').append(pg.latency).append(';');
+        }
+        return sb.toString();
+    }
+
+    /** 模型页：搜索命中列表 */
+    private List<ModelList.Item> modelItems() {
+        List<ModelList.Item> all = ModelList.items();
+        if (mSearch.q == null || mSearch.q.trim().isEmpty()) return all;
+        List<ModelList.Item> out = new ArrayList<>();
+        for (ModelList.Item it : all) if (ModelList.keyMatches(it, mSearch.q)) out.add(it);
+        return out;
+    }
+
+    private void refreshHits(List<ModelList.Item> hitItems) {
+        mSearch.hits.clear();
+        for (ModelList.Item it : hitItems) mSearch.hits.add(0);
+        if (mSearch.hitIndex >= mSearch.hits.size()) mSearch.hitIndex = 0;
+    }
+
+    /** 模型页整体重绘 */
+    private void fillModelsPage() {
+        List<ModelList.Item> all = ModelList.items();
+        final List<ModelList.Item> list2 = (mSearch.q != null && !mSearch.q.trim().isEmpty())
+                ? modelItems() : all;
+
+        list.addView(ModelList.searchBar(this, mSearch, list2.size(), new ModelList.OnSearch() {
+            @Override public void onQuery(String q) {
+                if (q.equals(mSearch.q)) return;
+                mSearch.q = q;
+                mSearch.hitIndex = 0;
+                lastStructKey = null;
+                render();
+            }
+            @Override public void onPrev() { jumpHit(-1); }
+            @Override public void onNext() { jumpHit(1); }
+        }), hpad(0, 10, 0, 10));
+
+        if (all.isEmpty()) {
+            LinearLayout empty = U.group(this);
+            empty.setPadding(U.dp(this, 16), U.dp(this, 26), U.dp(this, 16), U.dp(this, 26));
+            empty.setGravity(Gravity.CENTER_HORIZONTAL);
+            empty.addView(U.bold(this, "还没有密钥", 13f, U.TEXT2));
+            empty.addView(U.tv(this, "导入或同步密钥后，这里会把所有密钥并列列出，点开就能测模型", 11.5f, U.TEXT3),
+                    hpad(0, 6, 0, 0));
+            list.addView(empty, U.lpm(this, -1, -2, 10));
+            return;
+        }
+        if (list2.isEmpty()) {
+            list.addView(U.tv(this, "没有命中的密钥，换个关键词试试（支持备注 / 密钥片段 / 模型名）",
+                    11.5f, U.TEXT3), hpad(4, 10, 4, 10));
+            return;
+        }
+
+        int idx = 0;
+        for (final ModelList.Item it : list2) {
+            final boolean open = it.key.id.equals(openKeyId);
+            final boolean isHit = list2.size() != all.size() || (mSearch.q != null && !mSearch.q.isEmpty());
+            View row = ModelList.row(this, it, open, mSearch.q, isHit, v -> {
+                openKeyId = it.key.id.equals(openKeyId) ? null : it.key.id;
+                lastStructKey = null;
+                render();
+            }, v -> testModelsForKey(it.provider, it.key, ModelList.models(it.provider.id)));
+            if (it.key.id.equals(focusKeyId)) {
+                scrollToList = idx;
+                focusKeyId = null;
+            }
+            list.addView(row, U.lpm(this, -1, -2, 8));
+            idx++;
+        }
+
+        LinearLayout foot = U.group(this);
+        foot.setPadding(U.dp(this, 4), U.dp(this, 12), U.dp(this, 4), U.dp(this, 6));
+        foot.addView(U.tv(this, "共 " + all.size() + " 个密钥并列在此（含账号同步的），点开任一密钥即可一键测速全部模型",
+                11f, U.TEXT3));
+        list.addView(foot);
+
+        if (scrollToList >= 0) {
+            final int target = scrollToList;
+            scrollToList = -1;
+            list.post(() -> {
+                try {
+                    View child = list.getChildAt(Math.min(target + 1, list.getChildCount() - 1));
+                    if (child != null) {
+                        android.view.ViewParent vp = list.getParent();
+                        if (vp instanceof android.view.View) ((android.view.View) vp).scrollTo(0, child.getTop());
+                    }
+                } catch (Throwable ignored) {}
+            });
+        }
+    }
+
+    /** 搜索命中跳转：-1 上一个 / +1 下一个 */
+    private void jumpHit(int dir) {
+        List<ModelList.Item> hitItems = modelItems();
+        if (hitItems.isEmpty()) { U.toast(this, "没有命中"); return; }
+        int n = hitItems.size();
+        mSearch.hitIndex = ((mSearch.hitIndex + dir) % n + n) % n;
+        ModelList.Item it = hitItems.get(mSearch.hitIndex);
+        openKeyId = it.key.id;
+        focusKeyId = it.key.id;
+        lastStructKey = null;
+        render();
+        U.toast(this, "第 " + (mSearch.hitIndex + 1) + " / " + n + " 个命中");
+    }
+
     /** 当前列表结构指纹：变化才需要重建 View 树，否则只刷新文本/状态 */
     private String lastStructKey = null;
 
@@ -598,6 +772,18 @@ public class MainActivity extends Activity {
         }
         tvSummary.setText(impProv + " 个网关 · " + impOk + "/" + impKeys + " 密钥可用"
                     + (models > 0 ? " · " + models + " 模型" : ""));
+        }
+
+        if (page == PAGE_MODELS) {
+            String mk = "models:" + mSearch.q + "|" + openKeyId + "|" + busy
+                    + "|" + App.store.providers.size() + "|" + App.store.keys.size()
+                    + "|" + App.store.pings.size() + "|" + modelStructKey();
+            if (mk.equals(lastStructKey) && list.getChildCount() > 0) { lightRefresh(); return; }
+            lastStructKey = mk;
+            rebuildCount++;
+            list.removeAllViews();
+            fillModelsPage();
+            return;
         }
 
         if (page == PAGE_EXPORT || page == PAGE_SETTINGS || page == PAGE_ACCOUNTS) {
@@ -787,6 +973,7 @@ public class MainActivity extends Activity {
     private void lightRefresh() {
         lightCount++;
         if (page == PAGE_EXPORT || page == PAGE_SETTINGS || page == PAGE_ACCOUNTS) return;
+        if (page == PAGE_MODELS) { lastStructKey = null; render(); return; }
         for (int i = 0; i < list.getChildCount(); i++) {
             View card = list.getChildAt(i);
             View head = card.findViewById(R.id.head);
@@ -1020,7 +1207,8 @@ public class MainActivity extends Activity {
                 sb.append(k.id).append(',').append(k.status).append(',')
                   .append(k.quota).append(',').append(k.quotaUsed).append(',')
                   .append(k.unlimited).append(',').append(k.createdAt).append(',')
-                  .append(k.expiresAt).append(',').append(k.note).append(';');
+                  .append(k.expiresAt).append(',').append(k.note).append(',')
+                  .append(k.groupName).append(';');
             }
             sb.append('|');
         }
@@ -1060,9 +1248,20 @@ public class MainActivity extends Activity {
         }
 
         list.addView(accountsOverview(), U.lpm(this, -1, -2, 10));
-        list.addView(U.section(this, "站点账号（点表头展开 / 收起）"), hpad(4, 18, 4, 0));
-        for (final Model.Account a : App.store.accounts) {
-            list.addView(accountCard(inf, a), U.lpm(this, -1, -2, 8));
+
+        // 站点分类：同一站点的账号归在一起（站点标题 + 该类统计 + 账号卡片）
+        LinkedHashMap<String, List<Model.Account>> bySite = new LinkedHashMap<>();
+        for (Model.Account a : App.store.accounts) {
+            String host = a.origin().replaceFirst("^https?://", "");
+            List<Model.Account> l = bySite.get(host);
+            if (l == null) { l = new ArrayList<>(); bySite.put(host, l); }
+            l.add(a);
+        }
+        for (java.util.Map.Entry<String, List<Model.Account>> e : bySite.entrySet()) {
+            list.addView(siteHeader(e.getKey(), e.getValue()), U.lpm(this, -1, -2, 14));
+            for (final Model.Account a : e.getValue()) {
+                list.addView(accountCard(inf, a), U.lpm(this, -1, -2, 8));
+            }
         }
         LinearLayout addRow = U.group(this);
         addRow.addView(actionRow("再加一个账号", R.drawable.ic_add, false, this::addAccountInline));
@@ -1110,6 +1309,43 @@ public class MainActivity extends Activity {
         }
         if (t.tokens == 0 && t.in == 0 && t.out == 0) t.any = false;
         return t;
+    }
+
+    /** 站点分类标题：站点域名 + 该站点的账号数 / 密钥数 / Token 合计 */
+    private View siteHeader(String host, List<Model.Account> accs) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(U.dp(this, 4), 0, U.dp(this, 4), 0);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView h = U.tv(this, host.toUpperCase(), 11f, U.TEXT2);
+        h.setTypeface(Typeface.DEFAULT_BOLD);
+        h.setLetterSpacing(0.06f);
+        head.addView(h, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        long tokens = 0, reqs = 0;
+        double cost = 0;
+        int keys = 0;
+        for (Model.Account a : accs) {
+            if (a.statOk) {
+                tokens += Math.max(0, a.statTotalTokens);
+                reqs += Math.max(0, a.statRequests);
+                cost += Math.max(0, a.statTotalCost);
+            }
+            keys += App.store.keysOf(providerIdOf(a)).size();
+        }
+        TextView sum = U.tv(this, accs.size() + " 账号 · " + keys + " 密钥"
+                + (tokens > 0 ? " · " + Metrics.tok(tokens) : "")
+                + (cost > 0 ? " · " + Metrics.money(cost) : ""), 10.5f, U.TEXT3);
+        sum.setMaxLines(1);
+        sum.setEllipsize(TextUtils.TruncateAt.END);
+        head.addView(sum, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(head);
+        return box;
     }
 
     /** 账号页顶部「总数据统计」 */
@@ -1206,11 +1442,58 @@ public class MainActivity extends Activity {
         }, "stat-fetch").start();
     }
 
+    /**
+     * 账号下自己的密钥，按站点分组（group_name）分段显示；点击任一密钥跳到模型页定位它。
+     */
+    private View accountKeyList(final Model.Account a, String pid, List<Model.Key> keys) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        if (keys.isEmpty()) {
+            box.addView(U.tv(this, "还没有同步到密钥，点「保存并同步」后自动出现", 11f, U.TEXT3));
+            return box;
+        }
+        // 分组：先按分组名聚，未分组的放「未分组」
+        LinkedHashMap<String, List<Model.Key>> groups = new LinkedHashMap<>();
+        for (Model.Key k : keys) {
+            String g = k.groupName == null || k.groupName.trim().isEmpty() ? "未分组" : k.groupName.trim();
+            List<Model.Key> l = groups.get(g);
+            if (l == null) { l = new ArrayList<>(); groups.put(g, l); }
+            l.add(k);
+        }
+        final Model.Provider p = App.store.provider(pid);
+        for (java.util.Map.Entry<String, List<Model.Key>> e : groups.entrySet()) {
+            LinearLayout gh = new LinearLayout(this);
+            gh.setOrientation(LinearLayout.HORIZONTAL);
+            gh.setGravity(Gravity.CENTER_VERTICAL);
+            TextView gname = U.tv(this, e.getKey(), 11f, U.TEXT2);
+            gname.setTypeface(Typeface.DEFAULT_BOLD);
+            gh.addView(gname, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            gh.addView(U.tv(this, e.getValue().size() + " 个", 10f, U.TEXT3));
+            gh.setPadding(0, U.dp(this, 8), 0, U.dp(this, 4));
+            box.addView(gh);
+            for (int i = 0; i < e.getValue().size(); i++) {
+                final Model.Key k = e.getValue().get(i);
+                View row = Metrics.keyRow(this, k, i == e.getValue().size() - 1);
+                row.setClickable(true);
+                row.setOnClickListener(v -> {
+                    if (p == null) { U.toast(this, "这个账号还没同步出网关"); return; }
+                    openKeyInModels(p, k);
+                });
+                box.addView(row);
+            }
+        }
+        box.addView(U.tv(this, "点任一密钥 → 跳到「模型」页并可一键测速 ›", 10f, U.PRIMARY),
+                hpad(0, 8, 0, 0));
+        return box;
+    }
+
     /** 「另有 N 个不限量」提示；没有就返回 null */
     private String unlimitedHint(Model.Account a) {
+        List<Model.Key> ks = App.store.keysOf(providerIdOf(a));
+        if (!Metrics.hasFixedQuota(ks)) return null;   // 全是无上限时主数字已经说明，不重复
         int n = 0;
-        for (Model.Key k : App.store.keysOf(providerIdOf(a)))
-            if (k.unlimited || k.quota <= 0) n++;
+        for (Model.Key k : ks) if (k.unlimited || k.quota <= 0) n++;
         return n == 0 ? null : "另有 " + n + " 个不限量";
     }
 
@@ -1448,7 +1731,7 @@ public class MainActivity extends Activity {
         kc.setMaxLines(1);
         keyHead.addView(kc);
         card.addView(keyHead, hpad(0, 14, 0, 6));
-        card.addView(Metrics.keyList(this, ownKeys));
+        card.addView(accountKeyList(a, pid, ownKeys));
 
         // ---------- 余额 / 额度 ----------
         LinearLayout stats = new LinearLayout(this);
@@ -2746,10 +3029,11 @@ public class MainActivity extends Activity {
         v.findViewById(R.id.btn_copy).setOnClickListener(x -> U.copy(this, k.value, "已复制密钥"));
         v.findViewById(R.id.btn_probe).setOnClickListener(x -> probeSingle(p, k));
         TextView keyTv = v.findViewById(R.id.tv_key);
-        keyTv.setOnClickListener(x -> keyMenu(p, k));
-        // 点击标题默认打开菜单：有备注时也把完整密钥放进去，方便核对
-        // 长按也能打开同一个菜单（和点击等价，方便单手操作）
+        // 点密钥 = 跳到模型页，定位这条密钥并自动展开（点一下模型就能测速）；
+        // 长按 = 原来的操作菜单（复制 / 分组 / 额度 / 删除）
+        keyTv.setOnClickListener(x -> openKeyInModels(p, k));
         keyTv.setOnLongClickListener(x -> { keyMenu(p, k); return true; });
+        v.findViewById(R.id.tv_msg).setOnClickListener(x -> openKeyInModels(p, k));
         updateKeyRow(v, p, k);
         return v;
     }

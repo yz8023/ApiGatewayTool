@@ -1,0 +1,384 @@
+package com.gw.app.ui;
+
+import android.app.Activity;
+import android.graphics.Typeface;
+import android.text.Spannable;
+import android.text.SpannableString;
+import android.text.TextUtils;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import com.gw.app.App;
+import com.gw.app.MainActivity;
+import com.gw.app.Model;
+import com.gw.app.R;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 「模型」页的并列密钥列表（v2.14）。
+ *
+ * 需求：不再按网关/分组归类，而是把所有密钥（手动导入的 + 账号页同步来的）并列排序；
+ * 点开一条密钥就在它下面展开该密钥的模型列表，可以一键测速（点即测）：
+ * 顶部搜索框支持搜索密钥（备注/密钥）与模型名，命中项高亮，多个命中可用「上一个/下一个」跳转。
+ */
+public class ModelList {
+
+    /** 一条密钥 + 它属于哪个网关 */
+    public static class Item {
+        public Model.Provider provider;
+        public Model.Key key;
+        public boolean fromAccount;   // true = 账号页同步来的
+        public String host;           // 站点域名，用来展示「来源」
+    }
+
+    /** 搜索状态（由 MainActivity 持有，保证输入时不丢） */
+    public static class Search {
+        public String q = "";
+        public int hitIndex = 0;
+        public final List<Integer> hits = new ArrayList<>();   // 命中的密钥下标
+    }
+
+    public static List<Item> items() {
+        List<Item> out = new ArrayList<>();
+        for (Model.Provider p : App.store.providers) {
+            boolean acc = p.accountId != null && !p.accountId.isEmpty();
+            for (Model.Key k : App.store.keysOf(p.id)) {
+                Item it = new Item();
+                it.provider = p;
+                it.key = k;
+                it.fromAccount = acc;
+                it.host = p.url == null ? "" : p.url.replaceFirst("^https?://", "")
+                        .replaceFirst("/.*$", "");
+                out.add(it);
+            }
+        }
+        // 并列排序：先可用、再按延迟、再按名字（没有分组概念）
+        out.sort((a, b) -> {
+            int sa = rank(a.key), sb = rank(b.key);
+            if (sa != sb) return sa - sb;
+            long la = a.key.latency > 0 ? a.key.latency : Long.MAX_VALUE;
+            long lb = b.key.latency > 0 ? b.key.latency : Long.MAX_VALUE;
+            if (la != lb) return Long.compare(la, lb);
+            return label(a).compareToIgnoreCase(label(b));
+        });
+        return out;
+    }
+
+    private static int rank(Model.Key k) {
+        return k.status == Model.Key.ST_OK ? 0
+                : k.status == Model.Key.ST_WARN ? 1
+                : k.status == Model.Key.ST_UNKNOWN ? 2 : 3;
+    }
+
+    public static String label(Item it) {
+        Model.Key k = it.key;
+        if (k.note != null && !k.note.isEmpty()) return k.note;
+        return k.shortValue();
+    }
+
+    /** 命中判断：密钥（备注/明文/分组）与模型名都能搜 */
+    public static boolean keyMatches(Item it, String q) {
+        if (q == null || q.trim().isEmpty()) return false;
+        String s = q.trim().toLowerCase(Locale.ROOT);
+        Model.Key k = it.key;
+        if (k.note != null && k.note.toLowerCase(Locale.ROOT).contains(s)) return true;
+        if (k.value != null && k.value.toLowerCase(Locale.ROOT).contains(s)) return true;
+        if (k.groupName != null && k.groupName.toLowerCase(Locale.ROOT).contains(s)) return true;
+        if (it.provider.name != null && it.provider.name.toLowerCase(Locale.ROOT).contains(s)) return true;
+        if (it.host != null && it.host.toLowerCase(Locale.ROOT).contains(s)) return true;
+        for (String m : models(it.provider.id)) {
+            if (m.toLowerCase(Locale.ROOT).contains(s)) return true;
+        }
+        return false;
+    }
+
+    public static List<String> models(String providerId) {
+        List<String> l = App.store.models.get(providerId);
+        return l == null ? new ArrayList<>() : l;
+    }
+
+    /** 把命中片段标亮（背景 + 前景），返回可用于 setText 的 Spannable */
+    public static CharSequence highlight(String text, String q, int bg, int fg) {
+        if (text == null) return "";
+        if (q == null || q.trim().isEmpty()) return text;
+        String s = q.trim();
+        String lower = text.toLowerCase(Locale.ROOT);
+        String needle = s.toLowerCase(Locale.ROOT);
+        SpannableString sp = new SpannableString(text);
+        int from = 0;
+        boolean any = false;
+        while (true) {
+            int i = lower.indexOf(needle, from);
+            if (i < 0) break;
+            sp.setSpan(new BackgroundColorSpan(bg), i, i + s.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sp.setSpan(new ForegroundColorSpan(fg), i, i + s.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            any = true;
+            from = i + Math.max(1, s.length());
+        }
+        return any ? sp : text;
+    }
+
+    /* ================== 顶部：搜索 + 上一个/下一个 ================== */
+
+    public interface OnSearch {
+        void onQuery(String q);
+        void onPrev();
+        void onNext();
+    }
+
+    public static View searchBar(final Activity a, final Search st, int hitCount,
+                                 final OnSearch cb) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(U.rr(U.CARD, 12, a));
+        box.setPadding(U.dp(a, 10), U.dp(a, 9), U.dp(a, 10), U.dp(a, 9));
+
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView ic = U.tv(a, "⌕", 15f, U.TEXT3);
+        row.addView(ic);
+
+        EditText ed = DialogX.field(a, "搜索密钥备注 / 密钥 / 模型名", st.q, false);
+        ed.setSingleLine(true);
+        ed.setTextSize(12.5f);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        elp.leftMargin = U.dp(a, 6);
+        row.addView(ed, elp);
+
+        // 命中计数 + 上一个/下一个
+        final TextView count = U.tv(a, hitCount == 0 ? "" : (Math.min(st.hitIndex + 1, hitCount) + "/" + hitCount),
+                11f, hitCount == 0 ? U.TEXT3 : U.PRIMARY);
+        row.addView(count, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (!st.q.isEmpty()) {
+            TextView clear = U.tv(a, "✕", 13f, U.TEXT3);
+            clear.setPadding(U.dp(a, 8), U.dp(a, 2), U.dp(a, 4), U.dp(a, 2));
+            clear.setOnClickListener(v -> { ed.setText(""); cb.onQuery(""); });
+            row.addView(clear);
+        }
+        box.addView(row);
+
+        if (!st.q.isEmpty()) {
+            LinearLayout nav = new LinearLayout(a);
+            nav.setOrientation(LinearLayout.HORIZONTAL);
+            nav.setGravity(Gravity.CENTER_VERTICAL);
+            nav.setPadding(0, U.dp(a, 7), 0, 0);
+
+            TextView hint = U.tv(a, hitCount == 0 ? "没有命中" : "命中 " + hitCount + " 条",
+                    10.5f, hitCount == 0 ? U.BAD : U.TEXT3);
+            nav.addView(hint, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView prev = U.tv(a, "‹ 上一个", 11.5f, U.PRIMARY);
+            TextView next = U.tv(a, "下一个 ›", 11.5f, U.PRIMARY);
+            for (TextView t : new TextView[]{prev, next}) {
+                t.setGravity(Gravity.CENTER);
+                t.setBackground(U.rr(U.CARD2, 9, a));
+                t.setPadding(U.dp(a, 10), U.dp(a, 6), U.dp(a, 10), U.dp(a, 6));
+                t.setClickable(true);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.leftMargin = U.dp(a, 8);
+                nav.addView(t, lp);
+            }
+            prev.setOnClickListener(v -> cb.onPrev());
+            next.setOnClickListener(v -> cb.onNext());
+            box.addView(nav);
+        }
+
+        // 输入即搜（不重建整个列表，交给回调）
+        ed.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a1, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a1, int b, int c) {}
+            public void afterTextChanged(android.text.Editable s) {
+                cb.onQuery(s == null ? "" : s.toString());
+            }
+        });
+        return box;
+    }
+
+    /* ================== 一条密钥（可展开） ================== */
+
+    public static View row(final Activity act, final Item it, final boolean open,
+                           final String q, final boolean isCurrentHit,
+                           final View.OnClickListener onToggle,
+                           final View.OnClickListener onTest) {
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(open ? R.drawable.bg_card_open : R.drawable.bg_card);
+        card.setPadding(U.dp(act, 12), U.dp(act, 10), U.dp(act, 12), U.dp(act, 10));
+
+        LinearLayout head = new LinearLayout(act);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setClickable(true);
+        head.setOnClickListener(onToggle);
+
+        View dot = new View(act);
+        android.graphics.drawable.GradientDrawable dg = new android.graphics.drawable.GradientDrawable();
+        dg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        dg.setColor(U.statusColor(it.key.status));
+        dot.setBackground(dg);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(U.dp(act, 8), U.dp(act, 8));
+        dlp.rightMargin = U.dp(act, 9);
+        head.addView(dot, dlp);
+
+        LinearLayout mid = new LinearLayout(act);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        head.addView(mid, mlp);
+
+        TextView name = U.bold(act, "", 12.5f, it.key.enabled ? U.TEXT : U.TEXT3);
+        name.setMaxLines(1);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setText(highlight(label(it), q, U.ACCENT2, U.TEXT));
+        mid.addView(name);
+
+        // 第二行：密钥掩码 · 来源站点 · 分组（分组是「显示」，不再是归类维度）
+        StringBuilder sub = new StringBuilder();
+        sub.append(it.key.shortValue());
+        if (it.host != null && !it.host.isEmpty()) sub.append(" · ").append(it.host);
+        if (it.fromAccount) sub.append(" · 账号");
+        if (it.key.groupName != null && !it.key.groupName.isEmpty()) {
+            sub.append(" · ").append(it.key.groupName);
+        }
+        TextView subTv = U.tv(act, "", 10.5f, U.TEXT3);
+        subTv.setMaxLines(1);
+        subTv.setEllipsize(TextUtils.TruncateAt.END);
+        subTv.setText(highlight(sub.toString(), q, U.ACCENT2, U.TEXT2));
+        mid.addView(subTv, U.lpm(act, -1, -2, 2));
+
+        // 右侧：延迟 / 模型数 / 展开箭头
+        TextView lat = U.tv(act, it.key.latency > 0 ? U.fmtMs(it.key.latency) : "",
+                10.5f, U.TEXT2);
+        head.addView(lat);
+
+        TextView modelsTag = U.tv(act, models(it.provider.id).size() + " 模型", 10.5f,
+                isCurrentHit ? U.PRIMARY : U.TEXT3);
+        modelsTag.setPadding(U.dp(act, 8), 0, 0, 0);
+        head.addView(modelsTag);
+
+        ImageView arrow = new ImageView(act);
+        arrow.setImageResource(open ? R.drawable.ic_expand_less : R.drawable.ic_expand_more);
+        arrow.setImageTintList(android.content.res.ColorStateList.valueOf(open ? U.PRIMARY : U.TEXT2));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(U.dp(act, 26), U.dp(act, 26));
+        alp.leftMargin = U.dp(act, 4);
+        head.addView(arrow, alp);
+
+        card.addView(head);
+
+        if (!open) return card;
+
+        // ---------- 展开：这个密钥的模型 + 一键测速 ----------
+        LinearLayout tools = new LinearLayout(act);
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.setPadding(0, U.dp(act, 9), 0, U.dp(act, 4));
+        tools.setWeightSum(2f);
+
+        TextView test = U.bold(act, "一键测速", 12f, 0xFF10141A);
+        test.setGravity(Gravity.CENTER);
+        test.setBackground(U.rr(U.PRIMARY, 10, act));
+        test.setPadding(0, U.dp(act, 9), 0, U.dp(act, 9));
+        test.setClickable(true);
+        test.setOnClickListener(onTest);
+        tools.addView(test, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView probe = U.tv(act, "检测此密钥", 12f, U.PRIMARY);
+        probe.setGravity(Gravity.CENTER);
+        probe.setBackground(U.rr(U.CARD2, 10, act));
+        probe.setPadding(0, U.dp(act, 9), 0, U.dp(act, 9));
+        probe.setClickable(true);
+        probe.setOnClickListener(v -> {
+            if (act instanceof MainActivity) ((MainActivity) act).probeKeyFromModels(it);
+        });
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, -2, 1f);
+        plp.leftMargin = U.dp(act, 8);
+        tools.addView(probe, plp);
+        card.addView(tools);
+
+        List<String> ms = models(it.provider.id);
+        if (ms.isEmpty()) {
+            TextView empty = U.tv(act, "这个网关还没有模型列表，先在「密钥」页拉取一次", 11f, U.TEXT3);
+            empty.setPadding(0, U.dp(act, 8), 0, 0);
+            card.addView(empty);
+            return card;
+        }
+
+        // 模型列表：每行点击即测（不需要再点按钮）
+        LinearLayout list = new LinearLayout(act);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, U.dp(act, 4), 0, 0);
+        int shown = 0;
+        for (final String m : ms) {
+            if (shown++ >= 400) break;
+            list.addView(modelRow(act, it, m, q));
+        }
+        card.addView(list);
+        if (ms.size() > 400) {
+            card.addView(U.tv(act, "仅显示前 400 个，共 " + ms.size() + " 个", 10.5f, U.TEXT3));
+        }
+        return card;
+    }
+
+    /** 模型行：点一下就测速；命中标亮 */
+    private static View modelRow(final Activity act, final Item it, final String m, String q) {
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(U.dp(act, 6), U.dp(act, 8), U.dp(act, 6), U.dp(act, 8));
+        row.setBackground(U.rr(U.CARD2, 8, act));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.topMargin = U.dp(act, 4);
+        row.setLayoutParams(rlp);
+        row.setClickable(true);
+        row.setOnClickListener(v -> {
+            if (act instanceof MainActivity) ((MainActivity) act).testOneModel(it, m);
+        });
+
+        Model.Ping pg = pingOf(it.provider.id, m, it.key.id);
+
+        TextView name = U.tv(act, "", 11.5f, U.TEXT);
+        name.setTypeface(Typeface.MONOSPACE);
+        name.setMaxLines(1);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setText(highlight(m, q, U.ACCENT2, U.TEXT));
+        row.addView(name, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (pg != null) {
+            TextView lat = U.bold(act, U.fmtMs(pg.latency), 10.5f, U.statusColor(pg.status));
+            lat.setPadding(U.dp(act, 6), 0, U.dp(act, 6), 0);
+            row.addView(lat);
+        }
+        TextView st = U.tv(act, pg == null ? "点一下测" : U.statusText(pg.status), 10f,
+                pg == null ? U.TEXT3 : U.statusColor(pg.status));
+        row.addView(st);
+        return row;
+    }
+
+    /** 找一个密钥在某模型上的测速结果（优先本密钥，其次该网关任意结果） */
+    public static Model.Ping pingOf(String providerId, String model, String keyId) {
+        Model.Ping any = null;
+        for (Model.Ping p : App.store.pings) {
+            if (!providerId.equals(p.providerId) || !model.equals(p.model)) continue;
+            if (keyId != null && keyId.equals(p.keyId)) return p;
+            if (any == null) any = p;
+        }
+        return any;
+    }
+}
