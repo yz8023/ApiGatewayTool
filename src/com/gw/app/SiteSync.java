@@ -244,25 +244,72 @@ public class SiteSync {
     }
 
     /**
-     * 读取账号的用量统计（总 Token / 输入 / 输出 / 缓存 / 总消费 / 请求数 / 平均耗时）。
-     * 先试 /api/v1/usage/stats?period=all，再试 /api/v1/usage/dashboard/stats；
-     * 站点不支持就保持 statOk=false，界面显示「未获取」而不是 0。
+     * 读取账号的用量统计。
+     *
+     * 站点前端的真实调用是 `GET /api/v1/usage/dashboard/stats`（**不带参数**），
+     * 备用的 `/usage/stats` 才吃 period / start_date / end_date。
+     * 这里按「最可能成功」的顺序都试一遍，失败时把最后一次的失败原因写进
+     * {@link Model.Account#statError}，界面上直接显示出来，而不是默默显示「未获取」。
      */
     public static boolean fetchUsageStats(Model.Account acc) {
-        String[] paths = {"/api/v1/usage/stats?period=all", "/api/v1/usage/dashboard/stats"};
-        for (String path : paths) {
+        String[][] tries = {
+                {"/api/v1/usage/dashboard/stats", ""},
+                {"/api/v1/usage/stats", "?period=all"},
+                {"/api/v1/usage/stats", ""},
+                {"/api/v1/usage/stats", "?start_date=2020-01-01&end_date=2099-12-31"},
+        };
+        String last = "";
+        for (String[] t : tries) {
             try {
-                String t = ensureToken(acc);
-                Net.Res r = Net.send(acc.origin() + path, "GET", null, t, 25);
+                String tok = ensureToken(acc);
+                String url = acc.origin() + t[0] + t[1];
+                Net.Res r = Net.send(url, "GET", null, tok, 25);
+                if (r == null) { last = "无响应"; continue; }
+                if (r.http == 404 || r.http == 405) { last = "站点没有 " + t[0] + "（" + r.http + "）"; continue; }
+                if (r.http == 401 || r.http == 403) { last = "登录态被拒（" + r.http + "）"; continue; }
                 JSONObject o = parseObj(r.body);
-                if (o == null) continue;
-                JSONObject d = o.optJSONObject("data");
-                if (d == null) d = o;
-                if (applyUsage(d, acc)) return true;
-                // 有些实现把统计挂在 data.stats 下
-                JSONObject st = d.optJSONObject("stats");
-                if (st != null && applyUsage(st, acc)) return true;
-            } catch (Exception ignored) {}
+                if (o == null) { last = "返回的不是 JSON（" + r.http + "）"; continue; }
+                Object inner = o.opt("data") == null ? o : o.opt("data");
+                if (applyUsageAny(inner, acc)) {
+                    acc.statError = "";
+                    return true;
+                }
+                last = "站点未返回统计字段（" + r.http + "）";
+            } catch (Exception e) {
+                last = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : "：" + e.getMessage());
+            }
+        }
+        acc.statOk = false;
+        acc.statError = last.isEmpty() ? "站点未提供统计" : last;
+        return false;
+    }
+
+    /**
+     * 统计可能在 data（对象）、data.stats、data.data 里，逐层试；
+     * 也兼容返回数组（取第一条）的情况。
+     */
+    static boolean applyUsageAny(Object inner, Model.Account acc) {
+        return applyUsageDeep(inner, acc, 0);
+    }
+
+    private static boolean applyUsageDeep(Object inner, Model.Account acc, int depth) {
+        if (inner == null || depth > 3) return false;
+        if (inner instanceof JSONObject) {
+            JSONObject d = (JSONObject) inner;
+            if (applyUsage(d, acc)) return true;
+            String[] subs = {"stats", "data", "summary", "usage", "overview", "total", "result"};
+            for (String k : subs) {
+                Object sub = d.opt(k);
+                if (sub != null && !(sub instanceof String)
+                        && applyUsageDeep(sub, acc, depth + 1)) return true;
+            }
+            return false;
+        }
+        if (inner instanceof JSONArray) {
+            JSONArray arr = (JSONArray) inner;
+            for (int i = 0; i < arr.length(); i++) {
+                if (applyUsageDeep(arr.opt(i), acc, depth + 1)) return true;
+            }
         }
         return false;
     }
@@ -271,35 +318,34 @@ public class SiteSync {
     static boolean applyUsage(JSONObject d, Model.Account acc) {
         if (d == null) return false;
         boolean any = false;
-        long total = (long) num(d, "total_tokens");
-        if (total < 0) total = (long) num(d, "totalTokens");
-        long in = (long) num(d, "total_input_tokens");
-        if (in < 0) in = (long) num(d, "input_tokens");
-        long out = (long) num(d, "total_output_tokens");
-        if (out < 0) out = (long) num(d, "output_tokens");
-        long cacheCreate = (long) num(d, "total_cache_creation_tokens");
-        long cacheRead = (long) num(d, "total_cache_read_tokens");
-        long requests = (long) num(d, "total_requests");
-        if (requests < 0) requests = (long) num(d, "request_count");
-        double cost = num(d, "total_actual_cost");
-        if (cost < 0) cost = num(d, "total_cost");
-        double today = num(d, "today_actual_cost");
-        if (today < 0) today = num(d, "today_cost");
-        double lat = num(d, "avg_latency_ms");
-        if (lat < 0) lat = num(d, "avg_latency");
+        long total = nzL((long) num(d, "total_tokens"), (long) num(d, "totalTokens"));
+        long in = nzL((long) num(d, "total_input_tokens"), (long) num(d, "input_tokens"));
+        long out = nzL((long) num(d, "total_output_tokens"), (long) num(d, "output_tokens"));
+        long cacheCreate = nzL((long) num(d, "total_cache_creation_tokens"), (long) num(d, "cache_creation_tokens"));
+        long cacheRead = nzL((long) num(d, "total_cache_read_tokens"), (long) num(d, "cache_read_tokens"));
+        long requests = nzL((long) num(d, "total_requests"), (long) num(d, "request_count"));
+        double cost = nzD(num(d, "total_actual_cost"), num(d, "total_cost"));
+        double today = nzD(num(d, "today_actual_cost"), num(d, "today_cost"));
+        double lat = nzD(num(d, "average_duration_ms"), num(d, "avg_latency_ms"));
+        lat = nzD(lat, num(d, "avg_latency"));
 
         if (total >= 0) { acc.statTotalTokens = total; any = true; }
         if (in >= 0) { acc.statInTokens = in; any = true; }
         if (out >= 0) { acc.statOutTokens = out; any = true; }
-        long cache = (cacheCreate > 0 ? cacheCreate : 0) + (cacheRead > 0 ? cacheRead : 0);
+        long cache = Math.max(0, cacheCreate) + Math.max(0, cacheRead);
         if (cache > 0) { acc.statCacheTokens = cache; any = true; }
+        else if (cacheCreate >= 0 || cacheRead >= 0) { acc.statCacheTokens = 0; }
         if (requests >= 0) { acc.statRequests = requests; any = true; }
         if (cost >= 0) { acc.statTotalCost = cost; any = true; }
         if (today >= 0) { acc.statTodayCost = today; any = true; }
         if (lat >= 0) { acc.statAvgLatency = lat; any = true; }
-        if (any) { acc.statAt = System.currentTimeMillis(); acc.statOk = true; }
+        if (any) { acc.statAt = System.currentTimeMillis(); acc.statOk = true; acc.statError = ""; }
         return any;
     }
+
+    /** 优先取有值的那个（第二个可能是不存在的 -1） */
+    private static long nzL(long a, long b) { return a >= 0 ? a : b; }
+    private static double nzD(double a, double b) { return a >= 0 ? a : b; }
 
     /** 读某个密钥在站点上的额度（/keys/{id}），返回是否拿到 */
     public static boolean fetchKeyQuota(Model.Account acc, RemoteKey rk) {

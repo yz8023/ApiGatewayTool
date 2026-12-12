@@ -26,14 +26,20 @@
 - **过期时间**：读 `expired_at` / `expires_at`；为空、`-1`、`0` 时显示「**永久**」。
 - 密钥行与「查看密钥」弹层用**同一套格式化**，不会一处显示 `$0`、一处显示「不限量」。
 
-### 站点用量统计的获取
-- 同步账号时额外请求 `GET /api/v1/usage/stats?period=all`，失败再退到 `/api/v1/usage/dashboard/stats`，字段兼容 `total_tokens / total_input_tokens / total_output_tokens / total_cache_creation_tokens / total_cache_read_tokens / total_requests / total_actual_cost / today_actual_cost / avg_latency_ms`。
-- 站点没有这些接口（404/403/空数据）时只是「未获取」，同步的其它功能不受影响，界面也不会显示假的 0。
+### 站点用量统计的获取（v2.12 修复）
+- 之前一直显示「未获取」，根因是接口和字段猜错了。对照站点前端打包代码确认：
+  - 统计接口是 **`GET /api/v1/usage/dashboard/stats`，且不带任何参数**（带 `?period=all` 的是备用接口 `/usage/stats`）；
+  - **平均耗时的字段名是 `average_duration_ms`**（不是 `avg_latency`）。
+- 现在按 `dashboard/stats` → `usage/stats?period=all` → `usage/stats` → `usage/stats?start_date&end_date` 依次尝试；
+  返回的 `data` / `data.stats` / 数组首项都能认，字段同时兼容 `total_*` 与 `input_tokens / request_count / avg_latency_ms` 等别名。
+- **取不到时会说清楚原因**：卡片统计区右上角、收起态摘要都会显示具体原因（如「登录态被拒（401）」「站点没有 /api/v1/usage/dashboard/stats（404）」「返回的不是 JSON」），
+  并给一个「重试获取统计 ›」入口，不再只写「未获取」。
+- 真实响应体（实测字段）已写进单元测试：`total_tokens / total_input_tokens / total_output_tokens / total_cache_creation_tokens / total_cache_read_tokens / total_requests / total_actual_cost / today_actual_cost / average_duration_ms`。
 
 ### 测试
-- 逻辑单测 **195 通过 / 0 失败**（新增 Token/金额/耗时格式化、不限量与永久的判定、密钥新字段与账号统计的存档往返）。
+- 逻辑单测 **216 通过 / 0 失败**（新增 Token/金额/耗时格式化、不限量与永久的判定、密钥新字段与账号统计的存档往返）。
 - 界面自动化 **27 项通过**（新增 `t24_statsShots`：断言账号页出现「总数据统计」「该账号的密钥」「不限量」「永久」「265.50M」，且绝不出现 `$0 / $0`；弹层同样断言）。
-- 截图新增 `23_account_overview.png`、`24_account_keys_inline.png`、`25_account_keys_sheet.png`、`26_account_collapsed_stats.png`。
+- 截图新增 `23_account_overview.png`、`24_account_keys_inline.png`、`25_account_keys_sheet.png`、`26_account_collapsed_stats.png`、`27_stats_failed.png`（失败原因的展示）。
 
 ## v2.11
 

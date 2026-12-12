@@ -561,5 +561,63 @@ public class CoreTests {
         ok("legacy account statOk default false", !new Model.Account().statOk, "");
         ok("legacy stat defaults -1", new Model.Account().statTotalTokens == -1
                 && new Model.Account().statRequests == -1, "");
+
+        // ===== v2.12：站点统计解析（真实字段名，来自 site 前端 bundle）=====
+        System.out.println("== usage stats parse ==");
+        Model.Account sa = new Model.Account("sa", "https://keyruo.com", "u@x.com");
+        String realBody = "{\"code\":0,\"data\":{"
+                + "\"today_actual_cost\":0.42,"
+                + "\"total_actual_cost\":12.3456,"
+                + "\"total_cache_creation_tokens\":1000,"
+                + "\"total_cache_read_tokens\":179569000,"
+                + "\"total_input_tokens\":84510000,"
+                + "\"total_output_tokens\":1410000,"
+                + "\"total_requests\":1234,"
+                + "\"total_tokens\":265500000,"
+                + "\"average_duration_ms\":820}}";
+        org.json.JSONObject ro = new org.json.JSONObject(realBody);
+        ok("real dashboard stats parsed",
+                SiteSync.applyUsageAny(ro.opt("data"), sa), realBody);
+        eq("total", sa.statTotalTokens, 265500000L);
+        eq("in", sa.statInTokens, 84510000L);
+        eq("out", sa.statOutTokens, 1410000L);
+        eq("cache = create + read", sa.statCacheTokens, 179570000L);
+        eq("requests", sa.statRequests, 1234);
+        eq("cost", sa.statTotalCost, 12.3456);
+        eq("today cost", sa.statTodayCost, 0.42);
+        eq("avg_duration_ms", sa.statAvgLatency, 820.0);
+        ok("statOk set", sa.statOk, "");
+        ok("no error left", sa.statError == null || sa.statError.isEmpty(), sa.statError);
+
+        // 嵌套在 data.stats 里也要能认出来
+        Model.Account sa2 = new Model.Account("sa2", "https://x.com", "u@x.com");
+        org.json.JSONObject nested = new org.json.JSONObject(
+                "{\"data\":{\"stats\":{\"total_tokens\":1000,\"total_requests\":3," +
+                "\"total_actual_cost\":0.5,\"average_duration_ms\":1200}}}");
+        ok("nested stats parsed", SiteSync.applyUsageAny(nested, sa2), nested.toString());
+        eq("nested total", sa2.statTotalTokens, 1000L);
+        eq("nested lat", sa2.statAvgLatency, 1200.0);
+
+        // 空 data / 无字段 => 不算成功（界面应显示未获取，而不是 0）
+        Model.Account sa3 = new Model.Account("sa3", "https://x.com", "u@x.com");
+        ok("empty data is not success",
+                !SiteSync.applyUsageAny(new org.json.JSONObject("{\"foo\":1}"), sa3), "");
+        ok("statOk stays false", !sa3.statOk, "");
+
+        // 备选字段名（旧版 / 其它站点）
+        Model.Account sa4 = new Model.Account("sa4", "https://x.com", "u@x.com");
+        ok("alt names parsed", SiteSync.applyUsageAny(new org.json.JSONObject(
+                "{\"totalTokens\":2000,\"input_tokens\":1500,\"output_tokens\":500," +
+                "\"request_count\":7,\"total_cost\":1.25,\"avg_latency_ms\":300}"), sa4), "");
+        eq("alt total", sa4.statTotalTokens, 2000L);
+        eq("alt requests", sa4.statRequests, 7);
+        eq("alt lat", sa4.statAvgLatency, 300.0);
+
+        // statError 存往返
+        sa3.statError = "站点没有 /api/v1/usage/dashboard/stats（404）";
+        Model.Store se = new Model.Store();
+        se.accounts.add(sa3);
+        Model.Store seBack = Model.Store.parse(se.toJsonString());
+        eq("statError round-trip", seBack.accounts.get(0).statError, sa3.statError);
     }
 }

@@ -58,6 +58,8 @@ public class Model {
         public boolean statUnlimited = false;  // 站点返回的额度是「不限量」
         /** 统计是否已从站点取到（false 时界面显示「未获取」，不显示 0） */
         public boolean statOk = false;
+        /** 上次抓统计失败的原因（显示在界面，方便判断是站点没接口还是登录态问题） */
+        public String statError = "";
 
         public Account() {}
         public Account(String id, String base, String email) {
@@ -121,6 +123,7 @@ public class Model {
                 o.put("statAt", statAt);
                 o.put("statUnlimited", statUnlimited);
                 o.put("statOk", statOk);
+                o.put("statError", statError == null ? "" : statError);
             } catch (Exception ignored) {}
             return o;
         }
@@ -159,6 +162,7 @@ public class Model {
             a.statAt = o.optLong("statAt", 0);
             a.statUnlimited = o.optBoolean("statUnlimited", false);
             a.statOk = o.optBoolean("statOk", false);
+            a.statError = o.optString("statError", "");
             return a;
         }
 

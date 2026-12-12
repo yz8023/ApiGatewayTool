@@ -975,7 +975,8 @@ public class MainActivity extends Activity {
               .append(':').append(a.statInTokens).append(':').append(a.statOutTokens)
               .append(':').append(a.statCacheTokens).append(':').append(a.statRequests)
               .append(':').append(a.statTotalCost).append(':').append(a.statAvgLatency)
-              .append(':').append(a.statAt).append('|');
+              .append(':').append(a.statAt)
+              .append(':').append(a.statError).append('|');
             // 该账号下密钥的状态也要纳入，否则「可用 3 个」不会跟着检测结果变
             for (Model.Key k : App.store.keysOf(providerIdOf(a))) {
                 sb.append(k.id).append(',').append(k.status).append(',')
@@ -1076,9 +1077,17 @@ public class MainActivity extends Activity {
     /** 账号页顶部「总数据统计」 */
     private View accountsOverview() {
         Total t = totals();
-        String sub = t.any
-                ? (t.latN > 0 ? "平均耗时 " + Metrics.dur(t.latSum / t.latN) : "跨全部账号累计")
-                : "站点未提供统计";
+        String sub;
+        if (t.any) {
+            sub = t.latN > 0 ? "平均耗时 " + Metrics.dur(t.latSum / t.latN) : "跨全部账号累计";
+        } else {
+            String hint = "";
+            for (Model.Account a : App.store.accounts) {
+                String e = statFailText(a);
+                if (!e.isEmpty()) { hint = e; break; }
+            }
+            sub = hint.isEmpty() ? "同步后自动获取" : hint;
+        }
         View[] cells = new View[]{
                 Metrics.box(this, "总 Token", t.any ? Metrics.tok(t.tokens) : "—",
                         t.any ? "输入 " + Metrics.tok(t.in) + " · 输出 " + Metrics.tok(t.out) : "同步后自动获取",
@@ -1107,23 +1116,54 @@ public class MainActivity extends Activity {
     private View accountStatBlock(Model.Account a) {
         String sub = a.statOk
                 ? (a.statAt > 0 ? "读取于 " + App.ts(a.statAt) : "站点用量")
-                : "站点未提供统计";
+                : statFailText(a);
         View[] cells = new View[]{
                 Metrics.box(this, "总 Token", a.statOk ? Metrics.tok(a.statTotalTokens) : "—",
                         a.statOk ? "输入 " + Metrics.tok(a.statInTokens) + " · 输出 " + Metrics.tok(a.statOutTokens) : "未获取",
                         U.PRIMARY),
                 Metrics.box(this, "缓存 Token", a.statOk && a.statCacheTokens > 0 ? Metrics.tok(a.statCacheTokens) : "—",
-                        a.statOk && a.statCacheTokens > 0 ? "创建 + 读取" : "站点未返回", U.ACCENT),
+                        !a.statOk ? "未获取"
+                                : (a.statCacheTokens > 0 ? "创建 + 读取" : "站点未返回"), U.ACCENT),
                 Metrics.box(this, "总消费", a.statOk ? Metrics.money(a.statTotalCost) : "—",
-                        a.statOk && a.statTodayCost > 0 ? "今日 " + Metrics.money(a.statTodayCost) : "累计", U.OK),
+                        !a.statOk ? "未获取"
+                                : (a.statTodayCost > 0 ? "今日 " + Metrics.money(a.statTodayCost) : "累计"), U.OK),
                 Metrics.box(this, "总请求数", a.statOk && a.statRequests > 0 ? String.valueOf(a.statRequests) : "—",
                         a.statOk && a.statRequests > 0 ? "次调用" : "未获取", U.TEXT),
                 Metrics.box(this, "平均耗时", a.statOk ? Metrics.dur(a.statAvgLatency) : "—",
-                        a.statOk && a.statAvgLatency >= 0 ? "每次请求" : "站点未返回", U.WARN),
+                        !a.statOk ? "未获取"
+                                : (a.statAvgLatency >= 0 ? "每次请求" : "站点未返回"), U.WARN),
                 Metrics.box(this, "密钥额度合计", Metrics.quotaSummary(App.store.keysOf(providerIdOf(a))),
                         unlimitedHint(a), U.PRIMARY),
         };
         return Metrics.section(this, "数据统计", sub, Metrics.grid(this, cells));
+    }
+
+    /** 统计没取到的原因（尽量短，能一行放下） */
+    private String statFailText(Model.Account a) {
+        if (a.statError != null && !a.statError.isEmpty()) {
+            String e = a.statError;
+            if (e.length() > 42) e = e.substring(0, 42) + "…";
+            return e;
+        }
+        return a.loggedIn() ? "站点未提供统计" : "未登录，同步后获取";
+    }
+
+    /** 手动重取这个账号的用量统计 */
+    private void refreshStats(final Model.Account a) {
+        U.toast(this, "正在读取用量统计…");
+        new Thread(() -> {
+            boolean ok = false;
+            try { ok = SiteSync.fetchUsageStats(a); } catch (Exception ignored) {}
+            final boolean fok = ok;
+            final String err = a.statError;
+            App.saveAsync();
+            runOnUiThread(() -> {
+                lastStructKey = null;
+                render();
+                U.toast(this, fok ? "已获取用量统计"
+                        : "没取到统计：" + (err == null || err.isEmpty() ? "站点未提供该接口" : err));
+            });
+        }, "stat-fetch").start();
     }
 
     /** 「另有 N 个不限量」提示；没有就返回 null */
@@ -1136,7 +1176,10 @@ public class MainActivity extends Activity {
 
     /** 收起态一行统计摘要 */
     private String statLine(Model.Account a) {
-        if (!a.statOk) return "用量统计：未获取（同步时自动尝试）";
+        if (!a.statOk) {
+            String why = statFailText(a);
+            return "用量统计：" + (why.isEmpty() ? "未获取（同步时自动尝试）" : why);
+        }
         StringBuilder sb = new StringBuilder();
         sb.append("Token ").append(Metrics.tok(a.statTotalTokens))
           .append("（输入 ").append(Metrics.tok(a.statInTokens))
@@ -1337,6 +1380,12 @@ public class MainActivity extends Activity {
 
         // ---------- 账号数据统计（展开后完整版） ----------
         card.addView(accountStatBlock(a), hpad(0, 12, 0, 0));
+        TextView statFix = U.tv(this, a.statOk ? "重新获取统计 ›" : "重试获取统计 ›", 10.5f,
+                a.statOk ? U.TEXT3 : U.WARN);
+        statFix.setPadding(0, U.dp(this, 6), 0, 0);
+        statFix.setClickable(true);
+        statFix.setOnClickListener(v -> refreshStats(a));
+        card.addView(statFix);
 
         // ---------- 该账号自己的密钥（与密钥页分开） ----------
         List<Model.Key> ownKeys = pid.isEmpty()
