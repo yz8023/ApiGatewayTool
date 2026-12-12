@@ -130,7 +130,7 @@ public class ShotTest {
         Dialog menu = ShadowDialog.getLatestDialog();
         ViewGroup menuRoot = (ViewGroup) ((ViewGroup) menu.getWindow().getDecorView()).getChildAt(0);
         // 找到「删除网关」行并点击
-        View target = findText(menu.getWindow().getDecorView(), "删除网关");
+        View target = clickableAncestor(findText(menu.getWindow().getDecorView(), "删除网关"));
         if (target != null) {
             target.performClick();
             Robolectric.flushForegroundThreadScheduler();
@@ -142,13 +142,21 @@ public class ShotTest {
         // 设置页的编号选择弹层
         act.findViewById(R.id.nav_settings).performClick();
         Robolectric.flushForegroundThreadScheduler();
-        View timeout = findText(act.findViewById(R.id.list), "超时时间");
+        View timeout = clickableAncestor(findText(act.findViewById(R.id.list), "超时时间"));
         if (timeout != null) {
             timeout.performClick();
             Robolectric.flushForegroundThreadScheduler();
             Dialog pick = ShadowDialog.getLatestDialog();
             if (pick != null) { shot(pick, "09_sheet_choice.png"); pick.dismiss(); }
         }
+    }
+
+    private static View clickableAncestor(View v) {
+        while (v != null && !v.isClickable()) {
+            if (!(v.getParent() instanceof View)) return null;
+            v = (View) v.getParent();
+        }
+        return v;
     }
 
     private static View findText(View v, String text) {

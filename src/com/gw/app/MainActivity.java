@@ -538,7 +538,8 @@ public class MainActivity extends Activity {
         list.addView(g1, U.lpm(this, -1, -2, 8));
 
         LinearLayout g2 = U.group(this);
-        g2.addView(intRow("超时时间", App.store.settings.timeoutSec + " 秒", 1, 60,
+        g2.addView(intRow("超时时间", App.store.settings.timeoutSec + " 秒",
+                new int[]{3, 5, 6, 8, 10, 15, 20, 30, 45, 60},
                 App.store.settings.timeoutSec, v -> {
                     App.store.settings.timeoutSec = v;
                     App.saveAsync();
@@ -677,20 +678,20 @@ public class MainActivity extends Activity {
     }
 
     /** 数值行：点开底部选择器 */
-    private View intRow(String label, String valueText, int min, int max, int cur, OnInt cb) {
+    private View intRow(String label, String valueText, final int[] values, int cur, OnInt cb) {
         View row = LayoutInflater.from(this).inflate(R.layout.item_pref_value, list, false);
         ((TextView) row.findViewById(R.id.tv_label)).setText(label);
         final TextView v = row.findViewById(R.id.tv_value);
         v.setText(valueText);
         row.setOnClickListener(x -> {
-            String[] opts = new String[max - min + 1];
+            String[] opts = new String[values.length];
             int sel = 0;
-            for (int i = min; i <= max; i++) {
-                opts[i - min] = i + " 秒";
-                if (i == cur) sel = i - min;
+            for (int i = 0; i < values.length; i++) {
+                opts[i] = values[i] + " 秒";
+                if (values[i] == cur) sel = i;
             }
             M3.singleChoice(this, label, opts, sel, i -> {
-                int val = min + i;
+                int val = values[i];
                 v.setText(val + " 秒");
                 cb.on(val);
             }).show();
