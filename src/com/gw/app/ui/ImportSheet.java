@@ -1,10 +1,8 @@
 package com.gw.app.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -128,18 +126,25 @@ public class ImportSheet {
                 nameEt.setText(h.name == null ? "" : h.name);
 
                 LinearLayout keyBox = g.findViewById(R.id.key_checks);
-                final List<CheckBox> boxes = new ArrayList<>();
+                final List<View> boxes = new ArrayList<>();
                 LinkedHashSet<String> exist = new LinkedHashSet<>();
                 for (Model.Key k : App.store.keys) exist.add(k.value);
                 for (String k : h.keys) {
-                    boolean dup = exist.contains(k);
-                    CheckBox cb = new CheckBox(a);
-                    cb.setText(dup ? "（已存在）" + U.ellipsize(k, 34) : U.ellipsize(k, 44));
-                    cb.setTextColor(dup ? U.TEXT3 : U.TEXT2);
-                    cb.setTextSize(11.5f);
-                    cb.setChecked(!dup);
-                    cb.setEnabled(!dup);
+                    final boolean dup = exist.contains(k);
+                    final View cb = LayoutInflater.from(a).inflate(R.layout.item_key_check, keyBox, false);
+                    TextView label = cb.findViewById(R.id.tv_label);
+                    label.setText(dup ? "（已存在）" + U.ellipsize(k, 30) : U.ellipsize(k, 40));
+                    label.setTextColor(dup ? U.TEXT3 : U.TEXT2);
                     cb.setTag(k);
+                    cb.setEnabled(!dup);
+                    cb.setSelected(!dup);
+                    cb.setAlpha(dup ? 0.55f : 1f);
+                    applyCheck(cb);
+                    cb.setOnClickListener(x -> {
+                        if (!cb.isEnabled()) return;
+                        cb.setSelected(!cb.isSelected());
+                        applyCheck(cb);
+                    });
                     keyBox.addView(cb);
                     boxes.add(cb);
                 }
@@ -148,8 +153,11 @@ public class ImportSheet {
                     tg.setPadding(0, U.dp(a, 7), 0, 0);
                     tg.setOnClickListener(x -> {
                         boolean anyOff = false;
-                        for (CheckBox cb : boxes) if (cb.isEnabled() && !cb.isChecked()) anyOff = true;
-                        for (CheckBox cb : boxes) if (cb.isEnabled()) cb.setChecked(anyOff);
+                        for (View cb : boxes) if (cb.isEnabled() && !cb.isSelected()) anyOff = true;
+                        for (View cb : boxes) if (cb.isEnabled()) {
+                            cb.setSelected(anyOff);
+                            applyCheck(cb);
+                        }
                     });
                     keyBox.addView(tg);
                 }
@@ -175,11 +183,13 @@ public class ImportSheet {
                         App.store.providers.add(target);
                     }
                     int n = 0;
-                    for (CheckBox cb : boxes) {
-                        if (!cb.isEnabled() || !cb.isChecked()) continue;
+                    for (View cb : boxes) {
+                        if (!cb.isEnabled() || !cb.isSelected()) continue;
                         App.store.keys.add(new Model.Key(App.uid("k"), target.id, (String) cb.getTag()));
                         cb.setEnabled(false);
-                        cb.setChecked(false);
+                        cb.setSelected(false);
+                        cb.setAlpha(0.55f);
+                        applyCheck(cb);
                         n++;
                     }
                     App.saveAsync();
@@ -193,6 +203,12 @@ public class ImportSheet {
                 preview.addView(g);
             }
         }
+    }
+
+    /** 自绘勾选框状态 */
+    private static void applyCheck(View row) {
+        row.findViewById(R.id.box).setSelected(row.isSelected());
+        row.findViewById(R.id.check).setVisibility(row.isSelected() ? View.VISIBLE : View.GONE);
     }
 
     private static String uniqueName(String base) {
