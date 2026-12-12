@@ -22,6 +22,14 @@ public class DialogX {
     }
 
     /** M3 风格输入框（filled field：深色底 + 描边 + 圆角） */
+    /** 密码输入框：单行 + 圆点遮罩 */
+    public static EditText password(Activity a, String hint, String value) {
+        EditText et = field(a, hint, value, false);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        et.setSingleLine(true);
+        return et;
+    }
+
     public static EditText field(Activity a, String hint, String value, boolean multi) {
         EditText et = new EditText(a);
         et.setHint(hint);

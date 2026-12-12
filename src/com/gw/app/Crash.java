@@ -35,6 +35,13 @@ public class Crash {
         pw.println();
         pw.flush();
         try {
+            // 日志上限 32KB：超过就重建成上次的尾部内容，避免长期使用后无限增长
+            if (logFile.length() > 32 * 1024) {
+                String keep = read();
+                java.io.FileOutputStream out = new java.io.FileOutputStream(logFile, false);
+                out.write(keep.getBytes("UTF-8"));
+                out.close();
+            }
             java.io.FileOutputStream out = new java.io.FileOutputStream(logFile, true);
             out.write(sw.toString().getBytes("UTF-8"));
             out.close();

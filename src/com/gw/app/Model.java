@@ -12,8 +12,68 @@ import java.util.Map;
 public class Model {
 
     /** 一个网关配置 = 名称 + base_url + 一个或多个密钥(账号) */
+    /** 一个站点的登录账号（同一站点可挂多个账号，各自同步各自的密钥） */
+    public static class Account {
+        public String id;
+        public String base;          // https://keyruo.com
+        public String email;
+        public String password = ""; // 本机保存，便于一键刷新
+        public String token;
+        public long tokenAt;
+        public long syncedAt;
+        public int keyCount;
+        public String lastError = "";
+
+        public Account() {}
+        public Account(String id, String base, String email) {
+            this.id = id; this.base = base; this.email = email;
+        }
+
+        public JSONObject toJson() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("id", id); o.put("base", base); o.put("email", email);
+                o.put("password", password == null ? "" : password);
+                o.put("token", token == null ? "" : token);
+                o.put("tokenAt", tokenAt); o.put("syncedAt", syncedAt);
+                o.put("keyCount", keyCount);
+                o.put("lastError", lastError == null ? "" : lastError);
+            } catch (Exception ignored) {}
+            return o;
+        }
+
+        public static Account from(JSONObject o) {
+            Account a = new Account();
+            a.id = o.optString("id", "");
+            a.base = o.optString("base", "");
+            a.email = o.optString("email", "");
+            a.password = o.optString("password", "");
+            a.token = o.optString("token", "");
+            a.tokenAt = o.optLong("tokenAt", 0);
+            a.syncedAt = o.optLong("syncedAt", 0);
+            a.keyCount = o.optInt("keyCount", 0);
+            a.lastError = o.optString("lastError", "");
+            return a;
+        }
+
+        /** 登录网站用的根地址 */
+        public String origin() {
+            String b = base == null ? "" : base.trim();
+            b = b.replaceAll("/+$", "");
+            if (b.isEmpty()) return "https://keyruo.com";
+            if (!b.startsWith("http")) b = "https://" + b;
+            return b.replaceAll("/api/v1$", "");
+        }
+
+        public String label() {
+            String host = origin().replaceFirst("^https?://", "");
+            return email == null || email.isEmpty() ? host : email + " · " + host;
+        }
+    }
+
     public static class Provider {
         public String id;          // 稳定 id
+        public String accountId;   // 来自哪个登录账号（可空）
         public String name;        // 显示名
         public String url;         // https://host/v1
         public long createdAt;
@@ -63,6 +123,12 @@ public class Model {
         public String note;           // 备注
         public boolean enabled = true;
 
+        /** 统一入口：enable/disable 都走这里，检测和导出读的都是同一个字段 */
+        public void setEnabled(boolean on) { enabled = on; }
+
+        public boolean isEnabled() { return enabled; }
+
+
         // 最近一次检测
         public int status = ST_UNKNOWN;
         public int http;              // HTTP 状态码
@@ -70,6 +136,11 @@ public class Model {
         public String message = "";   // 失败原因 / 摘要
         public int models = 0;        // /models 返回数量
         public long checkedAt = 0;
+        public String remoteId;       // 站点上的密钥 id（同步用）
+        public String groupName;      // 站点分组名
+        public String remoteStatus;   // active / quota_exhausted / expired ...
+        public double quota = -1;     // 额度（若有）
+
         public double balance = -1;   // 若网关提供余额
         public String balanceText = "";
 
@@ -94,7 +165,11 @@ public class Model {
                 o.put("note", note == null ? "" : note); o.put("enabled", enabled);
                 o.put("status", status); o.put("http", http); o.put("latency", latency);
                 o.put("message", message == null ? "" : message); o.put("models", models);
-                o.put("checkedAt", checkedAt); o.put("balance", balance);
+                o.put("checkedAt", checkedAt); o.put("remoteId", remoteId == null ? "" : remoteId);
+                o.put("groupName", groupName == null ? "" : groupName);
+                o.put("remoteStatus", remoteStatus == null ? "" : remoteStatus);
+                o.put("quota", quota);
+                o.put("balance", balance);
                 o.put("balanceText", balanceText == null ? "" : balanceText);
             } catch (Exception ignored) {}
             return o;
@@ -113,6 +188,10 @@ public class Model {
             k.message = o.optString("message", "");
             k.models = o.optInt("models", 0);
             k.checkedAt = o.optLong("checkedAt", 0);
+            k.remoteId = o.optString("remoteId", "");
+            k.groupName = o.optString("groupName", "");
+            k.remoteStatus = o.optString("remoteStatus", "");
+            k.quota = o.optDouble("quota", -1);
             k.balance = o.optDouble("balance", -1);
             k.balanceText = o.optString("balanceText", "");
             return k;
@@ -197,20 +276,74 @@ public class Model {
     /** 数据库根 */
     public static class Store {
         public List<Provider> providers = new ArrayList<>();
-        public List<Key> keys = new ArrayList<>();
+        public List<Account> accounts = new ArrayList<>();
+        public KeyList keys = new KeyList();
+
+        /** 会记录结构变更次数的密钥列表（供 keysOf 判断缓存是否过期） */
+        public static class KeyList extends ArrayList<Key> {
+            private transient int ver = 0;
+
+            public int version() { return ver; }
+
+            @Override public boolean add(Key k) { ver++; return super.add(k); }
+            @Override public void add(int i, Key k) { ver++; super.add(i, k); }
+            @Override public boolean remove(Object o) { boolean r = super.remove(o); if (r) ver++; return r; }
+            @Override public Key remove(int i) { ver++; return super.remove(i); }
+            @Override public void clear() { ver++; super.clear(); }
+            @Override public Key set(int i, Key k) { ver++; return super.set(i, k); }
+            @Override public boolean addAll(java.util.Collection<? extends Key> c) { ver++; return super.addAll(c); }
+            @Override public boolean removeAll(java.util.Collection<?> c) { ver++; return super.removeAll(c); }
+            @Override public boolean retainAll(java.util.Collection<?> c) { ver++; return super.retainAll(c); }
+        }
         public Map<String, List<String>> models = new LinkedHashMap<>();  // providerId -> 模型列表
         public List<Ping> pings = new ArrayList<>();                      // 最近测速(仅保留当前 provider/model)
         public Settings settings = new Settings();
+
+        public Account account(String id) {
+            for (Account a : accounts) if (a.id.equals(id)) return a;
+            return null;
+        }
 
         public Provider provider(String id) {
             for (Provider p : providers) if (p.id.equals(id)) return p;
             return null;
         }
 
+        /** 按 providerId 建索引，避免每次渲染都全表扫描（密钥上千时这里是热点） */
+        private transient java.util.Map<String, List<Key>> keyIndex;
+        private transient int keyIndexVer = -1;
+
+        /** 数据变动后调用（可选；带版本号的列表会自动感知结构变化） */
+        public void invalidate() { keyIndex = null; }
+
         public List<Key> keysOf(String providerId) {
-            List<Key> out = new ArrayList<>();
-            for (Key k : keys) if (k.providerId.equals(providerId)) out.add(k);
-            return out;
+            // 版本号 = 列表结构变更次数。只比 size 会踩坑：clear() 后重新填回同样多
+            // 的密钥时长度不变，索引不会失效，界面就会拿着旧对象渲染（v2.6 排查过）。
+            if (keyIndex == null || keyIndexVer != keys.version()) {
+                keyIndexVer = keys.version();
+                java.util.Map<String, List<Key>> m = new java.util.HashMap<>();
+                for (Key k : keys) {
+                    List<Key> l = m.get(k.providerId);
+                    if (l == null) { l = new ArrayList<>(4); m.put(k.providerId, l); }
+                    l.add(k);
+                }
+                keyIndex = m;
+            }
+            List<Key> l = keyIndex.get(providerId);
+            return l == null ? new ArrayList<Key>() : l;
+        }
+
+        /** 各状态计数（一次遍历） */
+        public int[] counts() {
+            int[] c = new int[5];   // 0 全部 1 OK 2 WARN 3 BAD 4 UNKNOWN
+            for (Key k : keys) {
+                c[0]++;
+                if (k.status == Key.ST_OK) c[1]++;
+                else if (k.status == Key.ST_WARN) c[2]++;
+                else if (k.status == Key.ST_BAD) c[3]++;
+                else c[4]++;
+            }
+            return c;
         }
 
         public String toJsonString() {
@@ -218,6 +351,9 @@ public class Model {
             try {
                 JSONArray pa = new JSONArray();
                 for (Provider p : providers) pa.put(p.toJson());
+                JSONArray aa = new JSONArray();
+                for (Account a : accounts) aa.put(a.toJson());
+                o.put("accounts", aa);
                 JSONArray ka = new JSONArray();
                 for (Key k : keys) ka.put(k.toJson());
                 JSONObject ma = new JSONObject();
@@ -243,6 +379,8 @@ public class Model {
                 JSONObject o = new JSONObject(json);
                 JSONArray pa = o.optJSONArray("providers");
                 if (pa != null) for (int i = 0; i < pa.length(); i++) s.providers.add(Provider.from(pa.getJSONObject(i)));
+                JSONArray aa = o.optJSONArray("accounts");
+                if (aa != null) for (int i = 0; i < aa.length(); i++) s.accounts.add(Account.from(aa.getJSONObject(i)));
                 JSONArray ka = o.optJSONArray("keys");
                 if (ka != null) for (int i = 0; i < ka.length(); i++) s.keys.add(Key.from(ka.getJSONObject(i)));
                 JSONObject ma = o.optJSONObject("models");

@@ -131,6 +131,119 @@ public class CoreTests {
         eq("models roundtrip", back.models.get("p1").size(), 2);
         eq("settings roundtrip", back.settings.concurrency, 16);
 
+        System.out.println("== keysOf 索引 == ");
+        Model.Store big = new Model.Store();
+        Model.Provider pa = new Model.Provider("pa", "A", "https://a.com/v1");
+        Model.Provider pb = new Model.Provider("pb", "B", "https://b.com/v1");
+        big.providers.add(pa); big.providers.add(pb);
+        for (int i = 0; i < 500; i++)
+            big.keys.add(new Model.Key("ka" + i, pa.id, "sk-aaaaaaaaaaaaaaaaaaaa" + i));
+        for (int i = 0; i < 300; i++)
+            big.keys.add(new Model.Key("kb" + i, pb.id, "sk-bbbbbbbbbbbbbbbbbbbb" + i));
+        eq("索引 keysOf A", big.keysOf(pa.id).size(), 500);
+        eq("索引 keysOf B", big.keysOf(pb.id).size(), 300);
+        // 新增后自动失效（size 变化）
+        big.keys.add(new Model.Key("ka-new", pa.id, "sk-cccccccccccccccccccc"));
+        eq("新增后 keysOf A", big.keysOf(pa.id).size(), 501);
+        big.keys.remove(big.keys.size() - 1);
+        eq("删除后 keysOf A", big.keysOf(pa.id).size(), 500);
+        eq("未知 provider 返回空表", big.keysOf("nope").size(), 0);
+
+        System.out.println("== 统计 ==");
+        int[] c = big.counts();
+        eq("counts 总数", c[0], 800);
+        eq("counts 未测数", c[4], 800);
+        big.keys.get(0).status = Model.Key.ST_OK;
+        c = big.counts();
+        eq("counts OK", c[1], 1);
+        eq("counts 未测数(减少)", c[4], 799);
+
+        System.out.println("== 停用密钥不参与导出 ==");
+        big.keys.get(0).enabled = false;
+        java.util.List<Exporter.Row> rows2 = Exporter.rows(big.providers, big.keys, false, true);
+        boolean seen = false;
+        for (Exporter.Row r : rows2) if (big.keys.get(0).value.equals(r.key)) seen = true;
+        eq("停用密钥不出现在导出", seen, false);
+        eq("导出总数 = 总数-1", rows2.size(), 799);
+
+        System.out.println("== 站点同步：多账号 / 多密钥合并 == ");
+        Model.Store ss = new Model.Store();
+        Model.Account a1 = new Model.Account("acc1", "https://keyruo.com", "one@x.com");
+        Model.Account a2 = new Model.Account("acc2", "https://keyruo.com", "two@x.com");
+        ss.accounts.add(a1); ss.accounts.add(a2);
+
+        java.util.Map<String, String> grp = new java.util.HashMap<>();
+        grp.put("7", "claude-pro");
+
+        java.util.List<SiteSync.RemoteKey> siteRk1 = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            SiteSync.RemoteKey rk = new SiteSync.RemoteKey();
+            rk.id = "rk" + i; rk.name = "备注" + i; rk.key = "sk-acc1-" + i + "-abcdefgh";
+            rk.groupId = "7"; rk.status = i == 4 ? "inactive" : "active";
+            siteRk1.add(rk);
+        }
+        SiteSync.Result sres = SiteSync.merge(ss, a1, siteRk1, grp);
+        ok("首次同步 ok", sres.ok, sres.error);
+        eq("首次同步新增 5", sres.added, 5);
+        eq("网关数 = 1", ss.providers.size(), 1);
+        eq("密钥数 = 5", ss.keys.size(), 5);
+        Model.Key k0 = ss.keys.get(0);
+        eq("备注写入", k0.note, "备注0");
+        eq("分组名解析", k0.groupName, "claude-pro");
+        eq("站点停用的不发检测", ss.keys.get(4).enabled, false);
+        eq("网关指向站点 /v1", ss.providers.get(0).url, "https://keyruo.com/v1");
+
+        // 二次同步：内容没变 -> 不重复添加
+        SiteSync.Result ssiteRk2 = SiteSync.merge(ss, a1, siteRk1, grp);
+        eq("重复同步不新增", ssiteRk2.added, 0);
+        eq("重复同步不重复入库", ss.keys.size(), 5);
+
+        // 站点改了备注 / 删了一个 -> 本机跟着更新
+        siteRk1.get(0).name = "改过的备注";
+        siteRk1.remove(4);
+        SiteSync.Result sres3 = SiteSync.merge(ss, a1, siteRk1, grp);
+        eq("改备注算更新", sres3.updated, 1);
+        eq("站点删除同步移除", sres3.removed, 1);
+        eq("移除后剩 4", ss.keys.size(), 4);
+        eq("备注已更新", ss.keys.get(0).note, "改过的备注");
+
+        // 第二个账号（同站点）-> 独立网关，互不覆盖
+        java.util.List<SiteSync.RemoteKey> siteRk2 = new java.util.ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            SiteSync.RemoteKey rk = new SiteSync.RemoteKey();
+            rk.id = "t" + i; rk.name = "二号-" + i; rk.key = "sk-acc2-" + i + "-abcdefgh";
+            rk.status = "active";
+            siteRk2.add(rk);
+        }
+        SiteSync.Result sres4 = SiteSync.merge(ss, a2, siteRk2, grp);
+        eq("第二账号新增 3", sres4.added, 3);
+        eq("两个账号 = 两个网关", ss.providers.size(), 2);
+        eq("总密钥 4+3", ss.keys.size(), 7);
+        boolean distinct = !ss.providers.get(0).id.equals(ss.providers.get(1).id);
+        ok("两个网关 id 不同", distinct, "");
+
+        // 手动导入的密钥不会被同步删除
+        Model.Key manual = new Model.Key("manual", ss.providers.get(0).id, "sk-manual-xxxx");
+        ss.keys.add(manual);
+        SiteSync.Result sres5 = SiteSync.merge(ss, a1, siteRk1, grp);
+        boolean kept = false;
+        for (Model.Key x : ss.keys) if (x.id.equals("manual")) kept = true;
+        ok("手动密钥不被同步删除", kept, "");
+        eq("同步后清除数 0", sres5.removed, 0);
+
+        // 账号序列化往返
+        String dump2 = ss.toJsonString();
+        Model.Store back2 = Model.Store.parse(dump2);
+        eq("账号往返", back2.accounts.size(), 2);
+        eq("账号邮箱往返", back2.accounts.get(0).email, "one@x.com");
+        eq("密钥备注往返", back2.keys.get(0).note, "改过的备注");
+        eq("分组往返", back2.keys.get(0).groupName, "claude-pro");
+
+        System.out.println("== 站点地址规范化 ==");
+        eq("裸域名补 https", new Model.Account("x", "keyruo.com", "a@b.com").origin(), "https://keyruo.com");
+        eq("去掉尾部斜杠", new Model.Account("x", "https://keyruo.com/", "a@b.com").origin(), "https://keyruo.com");
+        eq("去掉 api/v1 后缀", new Model.Account("x", "https://keyruo.com/api/v1", "a@b.com").origin(), "https://keyruo.com");
+
         System.out.println("\n结果: " + pass + " 通过, " + fail + " 失败");
         if (fail > 0) System.exit(1);
     }

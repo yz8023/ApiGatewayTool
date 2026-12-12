@@ -192,6 +192,7 @@ public class ImportSheet {
                         applyCheck(cb);
                         n++;
                     }
+                    App.store.invalidate();
                     App.saveAsync();
                     g.findViewById(R.id.btn_import_one).setVisibility(View.GONE);
                     U.toast(a, n == 0 ? "没有新增密钥"

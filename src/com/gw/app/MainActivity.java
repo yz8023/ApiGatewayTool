@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
     private static final int PAGE_KEYS = 0;
     private static final int PAGE_MODELS = 1;
     private static final int PAGE_EXPORT = 2;
+    private static final int PAGE_ACCOUNTS = 4;
     private static final int PAGE_SETTINGS = 3;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -113,11 +114,13 @@ public class MainActivity extends Activity {
             chips[i].setOnClickListener(v -> setFilter(idx));
         }
 
-        findViewById(R.id.fab).setOnClickListener(v ->
-                ImportSheet.show(this, readClipboard(), (p, k) -> {
+        findViewById(R.id.fab).setOnClickListener(v -> {
+            if (page == PAGE_ACCOUNTS) { editAccount(null); return; }
+            ImportSheet.show(this, readClipboard(), (p, k) -> {
                     render();
                     if (App.store.settings.autoProbeOnImport) probeAll(false);
-                }));
+                });
+        });
         findViewById(R.id.fab).setOnLongClickListener(v -> { openFilePicker(); return true; });
 
 
@@ -136,7 +139,9 @@ public class MainActivity extends Activity {
         tvSummary.setOnClickListener(v -> {
             if (page == PAGE_KEYS || page == PAGE_MODELS) probeAll(false);
         });
+        tvSummary.setOnLongClickListener(v -> { showBatchActions(); return true; });
         bindNav(R.id.nav_keys, () -> setPage(PAGE_KEYS));
+        bindNav(R.id.nav_accounts, () -> setPage(PAGE_ACCOUNTS));
         bindNav(R.id.nav_models, () -> setPage(PAGE_MODELS));
         bindNav(R.id.nav_export, () -> setPage(PAGE_EXPORT));
         bindNav(R.id.nav_settings, () -> setPage(PAGE_SETTINGS));
@@ -159,11 +164,15 @@ public class MainActivity extends Activity {
 
     /** 底部导航选中态 */
     private void updateNav() {
-        int[] items = {R.id.nav_keys, R.id.nav_models, R.id.nav_export, R.id.nav_settings};
-        int[] icons = {R.id.ic_nav_keys, R.id.ic_nav_models, R.id.ic_nav_export, R.id.ic_nav_settings};
-        int[] labels = {R.id.tx_nav_keys, R.id.tx_nav_models, R.id.tx_nav_export, R.id.tx_nav_settings};
+        int[] items = {R.id.nav_keys, R.id.nav_accounts, R.id.nav_models, R.id.nav_export, R.id.nav_settings};
+        int[] icons = {R.id.ic_nav_keys, R.id.ic_nav_accounts, R.id.ic_nav_models,
+                R.id.ic_nav_export, R.id.ic_nav_settings};
+        int[] labels = {R.id.tx_nav_keys, R.id.tx_nav_accounts, R.id.tx_nav_models,
+                R.id.tx_nav_export, R.id.tx_nav_settings};
+        int cur = page == PAGE_ACCOUNTS ? 1 : (page == PAGE_KEYS ? 0 : (page == PAGE_MODELS ? 2
+                : (page == PAGE_EXPORT ? 3 : 4)));
         for (int i = 0; i < items.length; i++) {
-            boolean on = i == page;
+            boolean on = i == cur;
             View v = findViewById(items[i]);
             v.setBackgroundResource(on ? R.drawable.bg_nav_selected : R.drawable.bg_nav_item);
             ImageView ic = findViewById(icons[i]);
@@ -195,6 +204,12 @@ public class MainActivity extends Activity {
                 filterRow.setVisibility(View.GONE);
                 fab.setVisibility(View.VISIBLE);
                 ((TextView) fab).setText(" 导入");
+                break;
+            case PAGE_ACCOUNTS:
+                title.setText("账号");
+                filterRow.setVisibility(View.GONE);
+                fab.setVisibility(View.VISIBLE);
+                ((TextView) fab).setText(" 登录站点");
                 break;
             case PAGE_EXPORT:
                 title.setText("导出");
@@ -306,6 +321,57 @@ public class MainActivity extends Activity {
 
     /* ================== 渲染 ================== */
 
+    /** 检测结果回填：只刷新那一张卡片（不重建整棵列表） */
+    private void refreshForKey(final Model.Key k) {
+        final String pid = k.providerId;
+        ui.post(() -> {
+            lastRender = System.currentTimeMillis();
+            if (page != PAGE_KEYS && page != PAGE_MODELS) return;
+            if (filter != 0) {
+                // 当前有筛选：卡片可能因此出现/消失，走完整渲染（但已有节流）
+                renderSoon();
+                return;
+            }
+            View card = cardCache.get(pid);
+            if (card == null || card.getParent() == null) { renderSoon(); return; }
+            Model.Provider p = App.store.provider(pid);
+            if (p == null) return;
+            List<Model.Key> ks = App.store.keysOf(pid);
+            int ok = 0;
+            for (Model.Key x : ks) if (x.status == Model.Key.ST_OK) ok++;
+            ((TextView) card.findViewById(R.id.tv_stat_ok)).setText(String.valueOf(ok));
+            ((TextView) card.findViewById(R.id.tv_stat_ok)).setTextColor(ok > 0 ? U.OK : U.BAD);
+            ((TextView) card.findViewById(R.id.tv_stat_total)).setText(
+                    "/" + ks.size() + " · " + models(pid).size() + " 模型");
+            LinearLayout body = card.findViewById(R.id.body);
+            if (body.getVisibility() == View.VISIBLE && tab == TAB_KEYS) refreshKeyRows(body, p, ks);
+            updateSummary();
+        });
+    }
+
+    /** 模型测速结果回填：同一张卡片内更新 */
+    private void refreshModelCard(final String pid) {
+        ui.post(() -> {
+            lastRender = System.currentTimeMillis();
+            if (page != PAGE_MODELS) return;
+            View card = cardCache.get(pid);
+            if (card == null || card.getParent() == null) return;
+            Model.Provider p = App.store.provider(pid);
+            if (p == null) return;
+            LinearLayout body = card.findViewById(R.id.body);
+            if (body.getVisibility() == View.VISIBLE) refreshModelRows(body, p);
+        });
+    }
+
+    /** 只更新顶栏汇总，不碰列表 */
+    private void updateSummary() {
+        int[] c = App.store.counts();
+        int modelsN = 0;
+        for (List<String> l : App.store.models.values()) modelsN += l.size();
+        tvSummary.setText(App.store.providers.size() + " 个网关 · " + c[1] + "/" + c[0]
+                + " 密钥可用" + (modelsN > 0 ? " · " + modelsN + " 模型" : ""));
+    }
+
     private void renderSoon() {
         if (renderPending) return;
         renderPending = true;
@@ -325,14 +391,74 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void doRender() {
-        int ok = 0, warn = 0, bad = 0, untested = 0, models = 0;
-        for (Model.Key k : App.store.keys) {
-            if (k.status == Model.Key.ST_OK) ok++;
-            else if (k.status == Model.Key.ST_WARN) warn++;
-            else if (k.status == Model.Key.ST_BAD) bad++;
-            else untested++;
+    /** 当前列表结构指纹：变化才需要重建 View 树，否则只刷新文本/状态 */
+    private String lastStructKey = null;
+
+    /** 诊断计数：整表重建次数 / 增量刷新次数 */
+    static int rebuildCount = 0, lightCount = 0;
+
+    /** 状态圆点缓存：滚动/刷新时不再每帧 new GradientDrawable */
+    private GradientDrawable[] dots;
+    private int dotSizePx = -1;
+    private int[] chipBg;
+
+    private GradientDrawable dotFor(int st) {
+        int ix = Math.min(4, Math.max(0, st));
+        if (dots == null) dots = new GradientDrawable[5];
+        if (dotSizePx < 0) dotSizePx = U.dp(this, 8);
+        GradientDrawable d = dots[ix];
+        if (d == null) {
+            d = new GradientDrawable();
+            d.setShape(GradientDrawable.OVAL);
+            d.setColor(U.statusColor(st));
+            d.setSize(dotSizePx, dotSizePx);
+            dots[ix] = d;
         }
+        return d;
+    }
+
+    private int chipBgFor(int st) {
+        if (chipBg == null) {
+            chipBg = new int[5];
+            chipBg[Model.Key.ST_UNKNOWN] = R.drawable.bg_chip_neutral;
+            chipBg[Model.Key.ST_OK] = R.drawable.bg_chip_ok;
+            chipBg[Model.Key.ST_WARN] = R.drawable.bg_chip_warn;
+            chipBg[Model.Key.ST_BAD] = R.drawable.bg_chip_bad;
+            chipBg[Model.Key.ST_RUNNING] = R.drawable.bg_chip_primary;
+        }
+        return chipBg[Math.min(4, Math.max(0, st))];
+    }
+
+    /** 已创建过的网关卡片（按 providerId 复用，避免每次筛选都重新 inflate） */
+    private final java.util.HashMap<String, View> cardCache = new java.util.HashMap<>();
+
+    private String structKey() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(page).append('|').append(tab).append('|').append(filter).append('|')
+          .append(sort).append('|').append(expandedId).append('|');
+        for (Model.Provider p : App.store.providers) {
+            List<Model.Key> ks = App.store.keysOf(p.id);
+            sb.append(p.id).append(':').append(p.name).append(',').append(p.url)
+              .append(';').append(ks.size()).append(':');
+            for (Model.Key k : ks) if (!k.enabled) sb.append(k.id).append(',');
+            sb.append('|');
+        }
+        return sb.toString();
+    }
+
+    /** 展开卡片的内容是否已经填充（空 body 必须重建，否则会看到展开却没有行） */
+    private String bodyFillKey() {
+        if (expandedId == null) return "-";
+        View card = cardCache.get(expandedId);
+        if (card == null || card.getParent() == null) return "absent";
+        LinearLayout body = card.findViewById(R.id.body);
+        if (body == null) return "nobody";
+        return (body.getVisibility() == View.VISIBLE ? "v" : "h") + body.getChildCount();
+    }
+
+    private void doRender() {
+        int[] c = App.store.counts();
+        int ok = c[1], warn = c[2], bad = c[3], untested = c[4], models = 0;
         for (List<String> l : App.store.models.values()) models += l.size();
         setBusyUi(busy);
 
@@ -341,22 +467,60 @@ public class MainActivity extends Activity {
         } else if (page == PAGE_SETTINGS) {
             tvSummary.setText("并发 " + App.store.settings.concurrency + " · 超时 "
                     + App.store.settings.timeoutSec + "s");
+        } else if (page == PAGE_ACCOUNTS) {
+            tvSummary.setText(App.store.accounts.size() + " 个站点账号 · 登录后自动抓取密钥");
         } else {
             tvSummary.setContentDescription("点击检测全部密钥");
         tvSummary.setText(App.store.providers.size() + " 个网关 · " + ok + "/" + App.store.keys.size()
                     + " 密钥可用" + (models > 0 ? " · " + models + " 模型" : ""));
         }
 
-        list.removeAllViews();
+        if (page == PAGE_EXPORT || page == PAGE_SETTINGS || page == PAGE_ACCOUNTS) {
+            // 静态页：同一状态不重复重建
+            String key = "page:" + page + (page == PAGE_ACCOUNTS ? accountKey() : "");
+            if (key.equals(lastStructKey)) { lightRefresh(); return; }
+            lastStructKey = key;
+            rebuildCount++;
+            list.removeAllViews();
+            if (page == PAGE_EXPORT) fillExportPage();
+            else if (page == PAGE_ACCOUNTS) fillAccountsPage();
+            else fillSettingsPage();
+            return;
+        }
+
+        // 数据页：结构没变（只是状态/延迟变了）就只更新已有 View，避免整树重建
+        String sk = structKey() + "|" + (busy ? "b" : "-")
+                + "|" + bodyFillKey();
+        if (sk.equals(lastStructKey) && list.getChildCount() > 0) {
+            lightRefresh();
+            return;
+        }
+        lastStructKey = sk;
+
+        // 清掉已删除网关的缓存卡片
+        if (!cardCache.isEmpty()) {
+            java.util.Iterator<String> it = cardCache.keySet().iterator();
+            while (it.hasNext()) {
+                String pid = it.next();
+                if (App.store.provider(pid) == null) it.remove();
+            }
+        }
+
         LayoutInflater inf = LayoutInflater.from(this);
 
-        if (page == PAGE_EXPORT) { fillExportPage(); return; }
-        if (page == PAGE_SETTINGS) { fillSettingsPage(); return; }
-
         if (App.store.providers.isEmpty()) {
+            list.removeAllViews();
             list.addView(inf.inflate(R.layout.item_empty, list, false));
             return;
         }
+
+        // 重建列表时保留已有卡片：先摘下来放一边，按下标顺序重新插入，
+        // 这样能复用已测量好的 View，滚动时不会出现「整屏重建」的掉帧。
+        for (int i = list.getChildCount() - 1; i >= 0; i--) {
+            View row = list.getChildAt(i);
+            if (row.findViewById(R.id.head) == null) list.removeViewAt(i);   // 标题/页脚/空状态每次重建
+        }
+        int insertAt = 0;
 
         // 按域名分组
         LinkedHashMap<String, List<Model.Provider>> groups = new LinkedHashMap<>();
@@ -383,10 +547,13 @@ public class MainActivity extends Activity {
                 TextView act = h.findViewById(R.id.tv_action);
                 act.setText("全测");
                 act.setOnClickListener(v -> probeGroup(e.getValue()));
-                list.addView(h);
+                list.addView(h, insertAt++);
             }
             for (Model.Provider p : visible) {
-                list.addView(providerCard(inf, p));
+                View card = providerCard(inf, p);
+                if (card.getParent() == null) list.addView(card, insertAt);
+                else if (list.indexOfChild(card) != insertAt) list.addView(card, insertAt);
+                insertAt++;
                 shown++;
             }
         }
@@ -397,6 +564,9 @@ public class MainActivity extends Activity {
             h.findViewById(R.id.tv_action).setVisibility(View.GONE);
             list.addView(h);
         }
+
+        // insertAt 之后的都是本轮没出现的旧卡片（被筛选或已删除）：移出树，缓存保留
+        while (list.getChildCount() > insertAt) list.removeViewAt(list.getChildCount() - 1);
 
         View footer = inf.inflate(R.layout.item_footer, list, false);
         footer.findViewById(R.id.btn_add_provider).setOnClickListener(v -> editProvider(null));
@@ -431,6 +601,59 @@ public class MainActivity extends Activity {
         return n == 0 ? Long.MAX_VALUE : sum / n;
     }
 
+
+
+    /* ================== 增量刷新（结构不变时） ================== */
+
+    /**
+     * 只更新已有 View 的文本/颜色，不重建 View 树。
+     * 检测过程中每来一个结果就调用一次，避免整列表重建导致的卡顿。
+     */
+    private void lightRefresh() {
+        lightCount++;
+        if (page == PAGE_EXPORT || page == PAGE_SETTINGS || page == PAGE_ACCOUNTS) return;
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View card = list.getChildAt(i);
+            View head = card.findViewById(R.id.head);
+            if (head == null) continue;
+            String pid = (String) head.getTag(R.id.tag_provider);
+            Model.Provider p = pid == null ? null : App.store.provider(pid);
+            if (p == null) continue;
+            List<Model.Key> ks = App.store.keysOf(p.id);
+
+            int ok = 0;
+            for (Model.Key k : ks) if (k.status == Model.Key.ST_OK) ok++;
+            ((TextView) card.findViewById(R.id.tv_stat_ok)).setText(String.valueOf(ok));
+            ((TextView) card.findViewById(R.id.tv_stat_ok)).setTextColor(ok > 0 ? U.OK : U.BAD);
+            ((TextView) card.findViewById(R.id.tv_stat_total)).setText(
+                    "/" + ks.size() + " · " + models(p.id).size() + " 模型");
+
+            LinearLayout body = card.findViewById(R.id.body);
+            if (body.getVisibility() != View.VISIBLE) continue;
+            if (tab == TAB_KEYS) refreshKeyRows(body, p, ks);
+            else refreshModelRows(body, p);
+        }
+    }
+
+    private void refreshKeyRows(LinearLayout body, Model.Provider p, List<Model.Key> ks) {
+        for (int j = 0; j < body.getChildCount(); j++) {
+            View row = body.getChildAt(j);
+            String kid = (String) row.getTag(R.id.tag_key);
+            if (kid == null) continue;
+            Model.Key k = null;
+            for (Model.Key x : ks) if (x.id.equals(kid)) { k = x; break; }
+            if (k == null) continue;
+            updateKeyRow(row, p, k);
+        }
+    }
+
+    private void refreshModelRows(LinearLayout body, Model.Provider p) {
+        for (int j = 0; j < body.getChildCount(); j++) {
+            View row = body.getChildAt(j);
+            String model = (String) row.getTag(R.id.tag_model);
+            if (model != null) updateModelRow(row, p, model);
+        }
+    }
 
     /* ================== 导出页 ================== */
 
@@ -530,6 +753,7 @@ public class MainActivity extends Activity {
         LinearLayout g1 = U.group(this);
         g1.addView(sliderRow("并发数", App.store.settings.concurrency, 1, 32, v -> {
             App.store.settings.concurrency = v;
+            Engine.configure(v);
             App.saveAsync();
             tvSummary.setText("并发 " + v + " · 超时 " + App.store.settings.timeoutSec + "s");
         }));
@@ -567,6 +791,7 @@ public class MainActivity extends Activity {
                             App.store.keys.clear();
                             App.store.models.clear();
                             App.store.pings.clear();
+                            App.store.invalidate();
                             App.saveAsync();
                             render();
                             U.toast(this, "已清空");
@@ -588,6 +813,253 @@ public class MainActivity extends Activity {
         list.addView(g4, U.lpm(this, -1, -2, 8));
         list.addView(U.tv(this, "所有密钥只保存在本机，不会上传到任何服务器。", 11.5f, U.TEXT3),
                 hpad(6, 18, 6, 0));
+    }
+
+    /* ================== 账号页（站点登录 → 自动抓取密钥） ================== */
+
+    /** 账号页的结构指纹：状态变了才重建 */
+    private String accountKey() {
+        StringBuilder sb = new StringBuilder();
+        for (Model.Account a : App.store.accounts) {
+            sb.append(a.id).append(':').append(a.email).append(':').append(a.keyCount)
+              .append(':').append(a.lastError).append(':').append(a.syncedAt).append('|');
+        }
+        return sb.toString();
+    }
+
+    private void fillAccountsPage() {
+        LayoutInflater inf = LayoutInflater.from(this);
+
+        LinearLayout intro = U.group(this);
+        intro.setPadding(U.dp(this, 16), U.dp(this, 14), U.dp(this, 16), U.dp(this, 14));
+        intro.addView(U.bold(this, "登录站点，自动抓取密钥", 13.5f, U.TEXT));
+        intro.addView(U.tv(this, "填一次账号密码，App 会登录站点拉取该账号下的全部密钥（含备注、分组、启用状态），"
+                + "以后点「同步」就能拿到最新列表，不用再手动复制粘贴。同一站点可以挂多个账号，互不覆盖。",
+                11.5f, U.TEXT3), hpad(0, 6, 0, 0));
+        list.addView(intro, U.lpm(this, -1, -2, 4));
+
+        if (App.store.accounts.isEmpty()) {
+            LinearLayout empty = U.group(this);
+            empty.setPadding(U.dp(this, 16), U.dp(this, 22), U.dp(this, 16), U.dp(this, 22));
+            empty.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+            ImageView ic = new ImageView(this);
+            ic.setImageResource(R.drawable.ic_sync);
+            ic.setImageTintList(android.content.res.ColorStateList.valueOf(U.TEXT3));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(U.dp(this, 34), U.dp(this, 34));
+            ilp.bottomMargin = U.dp(this, 10);
+            empty.addView(ic, ilp);
+            TextView t = U.tv(this, "还没有站点账号", 13, U.TEXT2);
+            t.setGravity(android.view.Gravity.CENTER);
+            empty.addView(t);
+            TextView t2 = U.tv(this, "点右下角「登录站点」添加，支持 keyruo.com 这类面板", 11.5f, U.TEXT3);
+            t2.setGravity(android.view.Gravity.CENTER);
+            empty.addView(t2, hpad(0, 6, 0, 0));
+            list.addView(empty, U.lpm(this, -1, -2, 12));
+            return;
+        }
+
+        list.addView(U.section(this, "已登录账号"), hpad(4, 20, 4, 0));
+        for (final Model.Account a : App.store.accounts) {
+            list.addView(accountCard(inf, a), U.lpm(this, -1, -2, 8));
+        }
+
+        LinearLayout tips = U.group(this);
+        tips.setPadding(U.dp(this, 16), U.dp(this, 13), U.dp(this, 16), U.dp(this, 13));
+        tips.addView(U.tv(this, "· 密码只保存在本机（和密钥同一个文件），用于令牌过期后自动重新登录\n"
+                + "· 站点上删除的密钥，下次同步会从本机一并移除；手动导入的密钥不受影响\n"
+                + "· 同步只读取，不会修改站点上的任何设置", 11.5f, U.TEXT3));
+        list.addView(tips, hpad(0, 14, 0, 0));
+    }
+
+    private View accountCard(LayoutInflater inf, final Model.Account a) {
+        View card = inf.inflate(R.layout.item_provider, list, false);
+        // 复用网关卡片的骨架：去掉折叠按钮，换成同步按钮
+        card.setBackgroundResource(R.drawable.bg_card);
+        ((TextView) card.findViewById(R.id.tv_monogram)).setText(initial(a.email));
+        ((TextView) card.findViewById(R.id.tv_name)).setText(a.origin().replaceFirst("^https?://", ""));
+        ((TextView) card.findViewById(R.id.tv_url)).setText(a.email);
+
+        TextView statOk = card.findViewById(R.id.tv_stat_ok);
+        statOk.setText(String.valueOf(a.keyCount));
+        statOk.setTextColor(a.keyCount > 0 ? U.OK : U.BAD);
+        ((TextView) card.findViewById(R.id.tv_stat_total)).setText(" 个密钥");
+
+        ImageView expand = card.findViewById(R.id.btn_expand);
+        expand.setImageResource(R.drawable.ic_refresh);
+        expand.setImageTintList(android.content.res.ColorStateList.valueOf(U.PRIMARY));
+        expand.setOnClickListener(v -> syncAccount(a, true));
+
+        card.findViewById(R.id.head).setOnClickListener(v -> accountMenu(a));
+        card.findViewById(R.id.btn_more).setOnClickListener(v -> accountMenu(a));
+
+        LinearLayout body = card.findViewById(R.id.body);
+        body.setVisibility(View.VISIBLE);
+
+        Model.Provider p = null;
+        for (Model.Provider x : App.store.providers) if (a.id.equals(x.accountId)) { p = x; break; }
+        int okN = 0, total = 0;
+        if (p != null) {
+            for (Model.Key k : App.store.keysOf(p.id)) { total++; if (k.status == Model.Key.ST_OK) okN++; }
+        }
+
+        String line;
+        if (a.lastError != null && !a.lastError.isEmpty()) {
+            line = "上次同步失败：" + a.lastError;
+            body.addView(statusLine(line, U.BAD));
+        } else if (a.syncedAt == 0) {
+            body.addView(statusLine("还没同步过，点右上角刷新图标试一次", U.TEXT3));
+        } else {
+            line = "上次同步 " + App.ts(a.syncedAt) + " · 站点 " + a.keyCount + " 个密钥"
+                    + (p == null ? "" : " · 本机 " + okN + "/" + total + " 可用");
+            body.addView(statusLine(line, U.TEXT3));
+        }
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, U.dp(this, 10), 0, 0);
+        row.addView(button("立即同步", R.drawable.ic_sync, v -> syncAccount(a, true)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.leftMargin = U.dp(this, 8);
+        row.addView(button("查看密钥", R.drawable.ic_key, v -> {
+            Model.Provider pp = null;
+            for (Model.Provider x : App.store.providers) if (a.id.equals(x.accountId)) { pp = x; break; }
+            if (pp == null) { U.toast(this, "这个账号还没同步过"); return; }
+            expandedId = pp.id;
+            setPage(PAGE_KEYS);
+        }), lp);
+        body.addView(row);
+        return card;
+    }
+
+    private View statusLine(String text, int color) {
+        TextView t = U.tv(this, text, 11.5f, color);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = U.dp(this, 8);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private void accountMenu(final Model.Account a) {
+        M3.MenuItem[] items = {
+                M3.item("立即同步", R.drawable.ic_sync, "抓取最新密钥与备注", false),
+                M3.item("修改账号 / 密码", R.drawable.ic_create, a.email, false),
+                M3.item("改名（网关显示名）", R.drawable.ic_create, null, false),
+                M3.divider(),
+                M3.item("删除这个账号", R.drawable.ic_delete, "本机密钥是否保留可选", true)
+        };
+        M3.menu(this, a.origin().replaceFirst("^https?://", ""), items, null, null, i -> {
+            switch (i) {
+                case 0: syncAccount(a, true); break;
+                case 1: editAccount(a); break;
+                case 2: {
+                    Model.Provider p = null;
+                    for (Model.Provider x : App.store.providers) if (a.id.equals(x.accountId)) { p = x; break; }
+                    if (p == null) { U.toast(this, "这个账号还没同步过"); return; }
+                    renameProvider(p);
+                    break;
+                }
+                case 3: {
+                    M3.danger(this, "删除账号", "将停止同步并解除本机关联；已抓取的密钥会一起删除（手动导入的保留）。",
+                            "删除", () -> {
+                                App.store.accounts.remove(a);
+                                List<Model.Key> gone = new ArrayList<>(App.store.keysOf(
+                                        providerIdOf(a)));
+                                App.store.keys.removeAll(gone);
+                                for (java.util.Iterator<Model.Provider> it = App.store.providers.iterator();
+                                     it.hasNext(); ) {
+                                    if (a.id.equals(it.next().accountId)) it.remove();
+                                }
+                                App.store.invalidate();
+                                lastStructKey = null;
+                                App.saveAsync();
+                                render();
+                                U.toast(this, "已删除账号");
+                            });
+                    break;
+                }
+            }
+        }).show();
+    }
+
+    private String providerIdOf(Model.Account a) {
+        for (Model.Provider x : App.store.providers) if (a.id.equals(x.accountId)) return x.id;
+        return "";
+    }
+
+    /** 新增 / 编辑账号 */
+    private void editAccount(final Model.Account exist) {
+        final EditText base = DialogX.field(this, "站点地址", exist == null ? "https://keyruo.com" : exist.origin(), false);
+        final EditText email = DialogX.field(this, "登录邮箱", exist == null ? "" : exist.email, false);
+        final EditText pass = DialogX.password(this, "登录密码", exist == null ? "" : exist.password);
+
+        LinearLayout box = U.col(this);
+        box.addView(formLabel("站点地址"));
+        box.addView(base);
+        box.addView(formLabel("登录邮箱"));
+        box.addView(email);
+        box.addView(formLabel("登录密码"));
+        box.addView(pass);
+        TextView hint = U.tv(this, "密码只保存在本机；支持 keyruo.com 一类面板（/api/v1 接口）", 11.5f, U.TEXT3);
+        box.addView(hint, hpad(0, 10, 0, 0));
+
+        final M3.Sheet sheet = M3.Sheet.build(this)
+                .title(exist == null ? "登录站点" : "修改账号")
+                .subtitle("登录后自动抓取该账号下的全部密钥")
+                .body(box);
+        sheet.actions(exist == null ? "登录并同步" : "保存并同步", () -> {
+            String b = base.getText().toString().trim();
+            String e = email.getText().toString().trim();
+            String pw = pass.getText().toString();
+            if (b.isEmpty() || e.isEmpty() || pw.isEmpty()) {
+                U.toast(this, "地址、邮箱、密码都要填");
+                return;
+            }
+            Model.Account a = exist;
+            boolean fresh = a == null;
+            if (fresh) {
+                a = new Model.Account(App.uid("a"), b, e);
+                App.store.accounts.add(a);
+            }
+            a.base = b;
+            a.email = e;
+            a.password = pw;
+            a.token = "";
+            a.tokenAt = 0;
+            sheet.dismiss();
+            syncAccount(a, fresh);
+        }, "取消", () -> sheet.dismiss());
+        sheet.show();
+    }
+
+    private TextView formLabel(String text) {
+        TextView t = U.bold(this, text, 11.5f, U.TEXT3);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = U.dp(this, 12);
+        lp.bottomMargin = U.dp(this, 6);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    /** 后台同步 + 进度提示 */
+    private void syncAccount(final Model.Account a, final boolean autoProbe) {
+        U.toast(this, "正在登录 " + a.origin().replaceFirst("^https?://", "") + " …");
+        new Thread(() -> {
+            final SiteSync.Result r = SiteSync.sync(App.store, a);
+            App.saveAsync();
+            ui.post(() -> {
+                lastStructKey = null;
+                render();
+                if (!r.ok) {
+                    U.toast(this, "同步失败：" + r.error);
+                    return;
+                }
+                U.toast(this, r.summary());
+                if (autoProbe && App.store.settings.autoProbeOnImport) {
+                    List<Model.Key> ks = App.store.keysOf(r.providerId);
+                    if (!ks.isEmpty()) probeAllKeys(ks, "正在检测 " + a.email);
+                }
+            });
+        }, "site-sync").start();
     }
 
     /* -------- 设置页用的小组件 -------- */
@@ -717,14 +1189,28 @@ public class MainActivity extends Activity {
 
     private View providerCard(LayoutInflater inf, final Model.Provider p) {
         final boolean open = p.id.equals(expandedId);
-        View card = inf.inflate(R.layout.item_provider, list, false);
+        View card = cardCache.get(p.id);
+        if (card == null) {
+            card = inf.inflate(R.layout.item_provider, list, false);
+            card.findViewById(R.id.head).setTag(R.id.tag_provider, p.id);
+            cardCache.put(p.id, card);
+        }
         card.setBackgroundResource(open ? R.drawable.bg_card_open : R.drawable.bg_card);
 
         TextView mono = card.findViewById(R.id.tv_monogram);
         mono.setText(initial(p.name));
 
-        ((TextView) card.findViewById(R.id.tv_name)).setText(p.name);
-        ((TextView) card.findViewById(R.id.tv_url)).setText(shortUrl(p.url));
+        TextView nameTv = card.findViewById(R.id.tv_name);
+        TextView urlTv = card.findViewById(R.id.tv_url);
+        Model.Account acc = p.accountId == null ? null : App.store.account(p.accountId);
+        if (acc != null) {
+            // 站点账号来的网关：标题放站点，副标题放邮箱（同站点多账号时一眼能区分）
+            nameTv.setText(acc.origin().replaceFirst("^https?://", ""));
+            urlTv.setText(acc.email + " · " + acc.origin().replaceFirst("^https?://", ""));
+        } else {
+            nameTv.setText(p.name);
+            urlTv.setText(shortUrl(p.url));
+        }
 
         List<Model.Key> ks = App.store.keysOf(p.id);
         int ok = 0;
@@ -739,11 +1225,12 @@ public class MainActivity extends Activity {
         expand.setImageResource(open ? R.drawable.ic_expand_less : R.drawable.ic_expand_more);
         expand.setImageTintList(android.content.res.ColorStateList.valueOf(open ? U.PRIMARY : U.TEXT2));
 
+        final View cardView = card;
         View.OnClickListener toggle = v -> {
             expandedId = open ? null : p.id;
             render();
             if (!open) {
-                final int top = card.getTop();
+                final int top = cardView.getTop();
                 ui.post(() -> scroll.smoothScrollTo(0, Math.max(0, top)));
             }
         };
@@ -793,41 +1280,57 @@ public class MainActivity extends Activity {
 
     private View keyRow(final Model.Provider p, final Model.Key k) {
         View v = LayoutInflater.from(this).inflate(R.layout.item_key, null, false);
+        v.setTag(R.id.tag_key, k.id);
+        v.findViewById(R.id.btn_copy).setOnClickListener(x -> U.copy(this, k.value, "已复制密钥"));
+        v.findViewById(R.id.btn_probe).setOnClickListener(x -> probeSingle(p, k));
+        TextView keyTv = v.findViewById(R.id.tv_key);
+        keyTv.setOnClickListener(x -> keyMenu(p, k));
+        // 点击标题默认打开菜单：有备注时也把完整密钥放进去，方便核对
+        // 长按也能打开同一个菜单（和点击等价，方便单手操作）
+        keyTv.setOnLongClickListener(x -> { keyMenu(p, k); return true; });
+        updateKeyRow(v, p, k);
+        return v;
+    }
 
-        GradientDrawable dot = new GradientDrawable();
-        dot.setShape(GradientDrawable.OVAL);
-        dot.setColor(U.statusColor(k.status));
-        dot.setSize(U.dp(this, 8), U.dp(this, 8));
-        v.findViewById(R.id.dot).setBackground(dot);
+    /** 已有行原地更新：状态点、密钥文本、延迟、状态胶囊、说明 */
+    private void updateKeyRow(View v, final Model.Provider p, final Model.Key k) {
+        v.findViewById(R.id.dot).setBackground(dotFor(k.status));
 
         TextView keyTv = v.findViewById(R.id.tv_key);
-        keyTv.setText(reveal ? k.value : k.shortValue());
-        keyTv.setOnClickListener(x -> keyMenu(p, k));
+        String want;
+        if (k.note != null && !k.note.isEmpty()) {
+            want = k.note + (k.groupName != null && !k.groupName.isEmpty() ? "  ·  " + k.groupName : "");
+        } else {
+            want = (reveal ? k.value : k.shortValue())
+                    + (k.groupName != null && !k.groupName.isEmpty() ? "  ·  " + k.groupName : "");
+        }
+        if (!want.contentEquals(keyTv.getText())) keyTv.setText(want);
 
         TextView lat = v.findViewById(R.id.tv_latency);
-        lat.setText(k.latency > 0 && k.status != Model.Key.ST_UNKNOWN ? U.fmtMs(k.latency) : "");
+        String latTxt = k.latency > 0 && k.status != Model.Key.ST_UNKNOWN ? U.fmtMs(k.latency) : "";
+        if (!latTxt.contentEquals(lat.getText())) lat.setText(latTxt);
 
         TextView chip = v.findViewById(R.id.chip_status);
-        if (k.status == Model.Key.ST_UNKNOWN) {
-            chip.setText("未检测");
-            chip.setTextColor(U.TEXT3);
-            chip.setBackgroundResource(R.drawable.bg_chip_neutral);
-        } else {
-            chip.setText(U.statusText(k.status));
-            chip.setTextColor(U.statusColor(k.status));
-            chip.setBackgroundResource(k.status == Model.Key.ST_OK ? R.drawable.bg_chip_ok
-                    : k.status == Model.Key.ST_WARN ? R.drawable.bg_chip_warn
-                    : k.status == Model.Key.ST_BAD ? R.drawable.bg_chip_bad : R.drawable.bg_chip_primary);
+        String chipTxt = k.status == Model.Key.ST_UNKNOWN ? "未检测" : U.statusText(k.status);
+        if (!chipTxt.contentEquals(chip.getText())) {
+            chip.setText(chipTxt);
+            chip.setTextColor(k.status == Model.Key.ST_UNKNOWN ? U.TEXT3 : U.statusColor(k.status));
+            chip.setBackgroundResource(chipBgFor(k.status));
         }
 
         TextView msg = v.findViewById(R.id.tv_msg);
         String sub = k.message == null ? "" : k.message;
+        if (k.note != null && !k.note.isEmpty()) {
+            String masked = k.shortValue();
+            sub = masked + (sub.isEmpty() ? "" : " · " + sub);
+        }
         if (k.checkedAt > 0) sub = (sub.isEmpty() ? "" : sub + " · ") + App.ts(k.checkedAt);
         msg.setText(sub);
 
-        v.findViewById(R.id.btn_copy).setOnClickListener(x -> U.copy(this, k.value, "已复制密钥"));
-        v.findViewById(R.id.btn_probe).setOnClickListener(x -> probeSingle(p, k));
-        return v;
+        // 停用的密钥整行变淡，一眼能区分
+        v.setAlpha(k.enabled ? 1f : 0.45f);
+        TextView keyTv2 = v.findViewById(R.id.tv_key);
+        keyTv2.setTextColor(k.enabled ? U.TEXT : U.TEXT3);
     }
 
     /* -------- 模型视图 -------- */
@@ -872,7 +1375,31 @@ public class MainActivity extends Activity {
 
     private View modelRow(final Model.Provider p, final String m) {
         View v = LayoutInflater.from(this).inflate(R.layout.item_model, null, false);
+        v.setTag(R.id.tag_model, m);
         ((TextView) v.findViewById(R.id.tv_model)).setText(m);
+        v.findViewById(R.id.btn_copy).setOnClickListener(x -> U.copy(this, m, "已复制模型名"));
+        v.setOnLongClickListener(x -> {
+            Model.Ping cur = ping(p.id, m);
+            LinearLayout box = U.group(this);
+            box.addView(infoRow("状态", cur == null ? "还没测过" : U.statusText(cur.status),
+                    cur == null ? U.TEXT3 : U.statusColor(cur.status)));
+            box.addView(infoRow("延迟", cur == null ? "-" : U.fmtMs(cur.latency), U.TEXT));
+            box.addView(infoRow("HTTP", cur == null || cur.http == 0 ? "-" : String.valueOf(cur.http), U.TEXT));
+            if (cur != null && !TextUtils.isEmpty(cur.reason)) {
+                box.addView(infoRow("详情", cur.reason, U.TEXT2));
+            }
+            M3.Sheet.build(this).title(m)
+                    .subtitle(p.name + " · 测试详情")
+                    .body(box)
+                    .actions("复制模型名", () -> U.copy(this, m, "已复制模型名"), "关闭", null)
+                    .show();
+            return true;
+        });
+        updateModelRow(v, p, m);
+        return v;
+    }
+
+    private void updateModelRow(View v, Model.Provider p, String m) {
         Model.Ping pg = ping(p.id, m);
         TextView lat = v.findViewById(R.id.tv_latency);
         ImageView st = v.findViewById(R.id.img_status);
@@ -886,25 +1413,6 @@ public class MainActivity extends Activity {
                     : pg.status == Model.Key.ST_WARN ? R.drawable.ic_help : R.drawable.ic_close);
             st.setImageTintList(android.content.res.ColorStateList.valueOf(U.statusColor(pg.status)));
         }
-        v.findViewById(R.id.btn_copy).setOnClickListener(x -> U.copy(this, m, "已复制模型名"));
-        v.setOnLongClickListener(x -> {
-            Model.Ping cur = ping(p.id, m);
-            LinearLayout box = U.group(this);
-            box.addView(infoRow("状态", cur == null ? "还没测过" : U.statusText(cur.status),
-                    cur == null ? U.TEXT3 : U.statusColor(cur.status)));
-            box.addView(infoRow("延迟", cur == null ? "-" : U.fmtMs(cur.latency), U.TEXT));
-            box.addView(infoRow("HTTP", cur == null || cur.http == 0 ? "-" : String.valueOf(cur.http), U.TEXT));
-            if (cur != null && !TextUtils.isEmpty(cur.reason)) {
-                box.addView(infoRow("详情", cur.reason, U.TEXT2));
-            }
-            M3.Sheet.build(this).title(m)
-                    .subtitle(p.name + " · 长按查看的测试详情")
-                    .body(box)
-                    .actions("复制模型名", () -> U.copy(this, m, "已复制模型名"), "关闭", null)
-                    .show();
-            return true;
-        });
-        return v;
     }
 
     /* ================== 小部件 ================== */
@@ -983,6 +1491,7 @@ public class MainActivity extends Activity {
                 M3.item("复制网关地址", R.drawable.ic_copy, p.url, false),
                 M3.item("复制全部密钥", R.drawable.ic_key, App.store.keysOf(p.id).size() + " 个密钥", false),
                 M3.item("编辑网关 / 密钥", R.drawable.ic_create),
+                M3.item("重命名", R.drawable.ic_create, p.name, false),
                 M3.item("添加密钥", R.drawable.ic_add),
                 M3.item("测试全部密钥", R.drawable.ic_bolt),
                 M3.item("拉取模型列表", R.drawable.ic_refresh),
@@ -1001,11 +1510,12 @@ public class MainActivity extends Activity {
                     break;
                 }
                 case 2: editProvider(p); break;
-                case 3: addKey(p); break;
-                case 4: probeKeys(p, App.store.keysOf(p.id)); break;
-                case 5: fetchModels(p); break;
-                case 6: chooseProtocol(p); break;
-                case 7: {
+                case 3: renameProvider(p); break;
+                case 4: addKey(p); break;
+                case 5: probeKeys(p, App.store.keysOf(p.id)); break;
+                case 6: fetchModels(p); break;
+                case 7: chooseProtocol(p); break;
+                case 8: {
                     List<Model.Provider> ps = new ArrayList<>();
                     ps.add(p);
                     List<Exporter.Row> rows = Exporter.rows(ps, App.store.keys, false, true);
@@ -1018,7 +1528,7 @@ public class MainActivity extends Activity {
                             .show();
                     break;
                 }
-                case 8:
+                default:
                     M3.danger(this, "删除网关",
                             "删除「" + p.name + "」及其 " + App.store.keysOf(p.id).size()
                                     + " 个密钥？此操作无法撤销。", "删除", () -> {
@@ -1026,6 +1536,7 @@ public class MainActivity extends Activity {
                                 java.util.Iterator<Model.Key> ki = App.store.keys.iterator();
                                 while (ki.hasNext()) if (ki.next().providerId.equals(pid)) ki.remove();
                                 App.store.providers.remove(p);
+                                App.store.invalidate();
                                 App.store.models.remove(pid);
                                 java.util.Iterator<Model.Ping> pi = App.store.pings.iterator();
                                 while (pi.hasNext()) if (pi.next().providerId.equals(pid)) pi.remove();
@@ -1036,6 +1547,23 @@ public class MainActivity extends Activity {
                     break;
             }
         }).show();
+    }
+
+    private void renameProvider(final Model.Provider p) {
+        final EditText et = DialogX.field(this, "网关名称", p.name, false);
+        M3.Sheet sheet = M3.Sheet.build(this).title("重命名网关")
+                .subtitle(p.url)
+                .body(et);
+        sheet.actions("保存", () -> {
+            String n = et.getText().toString().trim();
+            if (n.isEmpty()) { U.toast(this, "名称不能为空"); return; }
+            p.name = n;
+            App.saveAsync();
+            render();
+            sheet.dismiss();
+            U.toast(this, "已重命名");
+        }, "取消", () -> sheet.dismiss());
+        sheet.show();
     }
 
     /** 等宽只读文本框（导出预览 / 密钥详情用） */
@@ -1049,6 +1577,50 @@ public class MainActivity extends Activity {
         android.widget.FrameLayout holder = new android.widget.FrameLayout(this);
         holder.addView(sv, new android.widget.FrameLayout.LayoutParams(-1, U.dp(this, heightDp)));
         return holder;
+    }
+
+    /** 批量操作（长按顶栏汇总进入）：启用全部 / 停用全部 / 只测失败的 */
+    private void showBatchActions() {
+        if (App.store.keys.isEmpty()) { U.toast(this, "还没有密钥"); return; }
+        M3.MenuItem[] items = {
+                M3.item("启用全部密钥", R.drawable.ic_check, App.store.keys.size() + " 个", false),
+                M3.item("停用全部密钥", R.drawable.ic_close, "检测与导出会跳过", false),
+                M3.item("只测上次失败的", R.drawable.ic_bolt, null, false),
+                M3.item("清理不可用的密钥", R.drawable.ic_delete, "只删除红色标记的密钥", true)
+        };
+        M3.menu(this, "批量操作", items, null, null, i -> {
+            switch (i) {
+                case 0:
+                    for (Model.Key k : App.store.keys) k.enabled = true;
+                    App.saveAsync(); render(); U.toast(this, "已全部启用");
+                    break;
+                case 1:
+                    for (Model.Key k : App.store.keys) k.enabled = false;
+                    App.saveAsync(); render(); U.toast(this, "已全部停用");
+                    break;
+                case 2: {
+                    List<Model.Key> bad = new ArrayList<>();
+                    for (Model.Key k : App.store.keys) {
+                        if (k.enabled && (k.status == Model.Key.ST_BAD || k.status == Model.Key.ST_WARN)) bad.add(k);
+                    }
+                    if (bad.isEmpty()) { U.toast(this, "没有失败的密钥"); return; }
+                    probeAllKeys(bad, "重测 " + bad.size() + " 个失败密钥");
+                    break;
+                }
+                default: {
+                    int n = 0;
+                    java.util.Iterator<Model.Key> it = App.store.keys.iterator();
+                    while (it.hasNext()) {
+                        Model.Key k = it.next();
+                        if (k.status == Model.Key.ST_BAD) { it.remove(); n++; }
+                    }
+                    App.store.invalidate();
+                    App.saveAsync(); render();
+                    U.toast(this, n == 0 ? "没有不可用的密钥" : "已清理 " + n + " 个不可用密钥");
+                    break;
+                }
+            }
+        }).show();
     }
 
     private void showOverflow() {
@@ -1074,6 +1646,7 @@ public class MainActivity extends Activity {
                         App.store.keys.clear();
                         App.store.models.clear();
                         App.store.pings.clear();
+                        App.store.invalidate();
                         App.saveAsync();
                         render();
                         U.toast(this, "已清空");
@@ -1124,12 +1697,20 @@ public class MainActivity extends Activity {
         }).show();
     }
 
-    private void keyMenu(final Model.Provider p, final Model.Key k) {
+    private void keyMenu(final Model.Provider p, final Model.Key kk) {
+        // 视图里可能持有旧引用（存档重载/列表重建后），统一换成 store 里的当前对象
+        Model.Key cur = null;
+        for (Model.Key x : App.store.keys) if (x.id.equals(kk.id)) cur = x;
+        final Model.Key k = cur != null ? cur : kk;
+        final boolean wantEnabled = !k.enabled;   // 菜单语义：显示什么就执行什么（幂等）
         M3.MenuItem[] items = {
                 M3.item("复制密钥", R.drawable.ic_copy, U.ellipsize(k.value, 26), false),
                 M3.item("查看完整密钥", R.drawable.ic_visibility),
                 M3.item("编辑密钥", R.drawable.ic_create),
                 M3.item("立即检测", R.drawable.ic_bolt),
+                M3.item(k.enabled ? "停用（检测和导出时跳过）" : "启用此密钥",
+                        k.enabled ? R.drawable.ic_close : R.drawable.ic_check),
+                M3.divider(),
                 M3.item("删除密钥", R.drawable.ic_delete, null, true)
         };
         M3.menu(this, "密钥操作", items, null, null, i -> {
@@ -1149,9 +1730,17 @@ public class MainActivity extends Activity {
                     });
                     break;
                 case 3: probeSingle(p, k); break;
+                case 4:
+                    // 用菜单打开时算好的目标状态，重复触发也不会来回翻转
+                    k.enabled = wantEnabled;
+                    App.saveAsync();
+                    refreshAll();
+                    U.toast(this, k.enabled ? "已启用" : "已停用，检测和导出都会跳过");
+                    break;
                 default:
                     M3.danger(this, "删除密钥", "删除该密钥？此操作无法撤销。", "删除", () -> {
                         App.store.keys.remove(k);
+                        App.store.invalidate();
                         App.saveAsync();
                         render();
                     });
@@ -1221,6 +1810,7 @@ public class MainActivity extends Activity {
             exist.add(kv);
             added++;
         }
+        if (added > 0) App.store.invalidate();
         return added;
     }
 
@@ -1320,7 +1910,7 @@ public class MainActivity extends Activity {
         render();
         final long t0 = System.currentTimeMillis();
         Engine.probeKeys(App.store, keys, App.store.settings, false, new Engine.Listener() {
-            public void onKey(Model.Key k) { renderSoon(); }
+            public void onKey(Model.Key k) { refreshForKey(k); }
             public void onProgress(int done, int total) {
                 ui.post(() -> {
                     progress.setProgress((int) (1000f * done / Math.max(1, total)));
@@ -1332,6 +1922,7 @@ public class MainActivity extends Activity {
                 App.saveAsync();
                 ui.post(() -> {
                     setBusy(false);
+                    lastStructKey = null;
                     render();
                     U.toast(MainActivity.this, "完成：可用 " + s.ok + " · 受限 " + s.warn + " · 失效 " + s.bad
                             + " · 用时 " + U.fmtMs(System.currentTimeMillis() - t0));
@@ -1339,6 +1930,15 @@ public class MainActivity extends Activity {
             }
         });
     }
+
+    /** 数据改动后强制干净重建一次（不用增量路径，避免行状态残留） */
+
+
+    private void refreshAll() {
+        lastStructKey = null;
+        render();
+    }
+
 
     private void probeSingle(final Model.Provider p, final Model.Key k) {
         k.status = Model.Key.ST_RUNNING;
@@ -1388,7 +1988,7 @@ public class MainActivity extends Activity {
         final long t0 = System.currentTimeMillis();
         Engine.testModels(App.store, p, ks, models, App.store.settings, new Engine.Listener() {
             public void onKey(Model.Key k) {}
-            public void onPing(Model.Ping pg) { renderSoon(); }
+            public void onPing(Model.Ping pg) { refreshModelCard(pg.providerId); }
             public void onProgress(int done, int total) {
                 ui.post(() -> {
                     progress.setProgress((int) (1000f * done / Math.max(1, total)));
@@ -1399,6 +1999,7 @@ public class MainActivity extends Activity {
                 App.saveAsync();
                 ui.post(() -> {
                     setBusy(false);
+                    lastStructKey = null;
                     render();
                     U.toast(MainActivity.this, "测速完成：可用 " + s.ok + " / " + s.total
                             + " · 用时 " + U.fmtMs(System.currentTimeMillis() - t0));

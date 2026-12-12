@@ -70,6 +70,41 @@ public class Net {
                 .header("User-Agent", ua == null ? "ApiGatewayTool/2.0" : ua);
     }
 
+    /** 通用请求（用于站点账号登录/抓取），返回状态码 + 响应体 */
+    public static class Res {
+        public int http;
+        public String body = "";
+        public String error;
+    }
+
+    public static Res send(String url, String method, String jsonBody, String bearer, int timeoutSec) {
+        Res out = new Res();
+        try {
+            Request.Builder b = new Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "GatewayKeyManager/" + BuildConfig.VERSION_NAME);
+            if (bearer != null && !bearer.isEmpty())
+                b.header("Authorization", "Bearer " + bearer);
+            if ("POST".equals(method) || "PUT".equals(method)) {
+                b.method(method, RequestBody.create(JSON, jsonBody == null ? "{}" : jsonBody));
+            } else if ("DELETE".equals(method)) {
+                b.delete();
+            } else {
+                b.get();
+            }
+            try (Response resp = newCall(b.build(), timeoutSec).execute()) {
+                out.http = resp.code();
+                out.body = bodyString(resp);
+            }
+        } catch (Exception e) {
+            out.http = 0;
+            out.body = "";
+            out.error = e.getMessage();
+        }
+        return out;
+    }
+
     public static String join(String url, String path) {
         String u = url == null ? "" : url.trim().replaceAll("/+$", "");
         if (!path.startsWith("/")) path = "/" + path;

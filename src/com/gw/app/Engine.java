@@ -37,12 +37,31 @@ public class Engine {
     private static final AtomicBoolean cancel = new AtomicBoolean(false);
 
     public static boolean isRunning() { return running.get(); }
-    public static void cancel() { cancel.set(true); Net.cancelAll(); }
+    public static void cancel() {
+        cancel.set(true);
+        Net.cancelAll();
+        fireFinish();   // 立刻收尾，不必等所有在途请求超时
+    }
 
+    private static int poolSize = 6;
+
+    /** 线程数跟随「并发」设置，避免固定 48 线程白吃内存（每线程栈 ~1MB） */
     public static synchronized ExecutorService pool() {
-        if (pool == null) pool = Executors.newFixedThreadPool(48);
+        if (pool == null) pool = Executors.newFixedThreadPool(Math.max(1, Math.min(48, poolSize)));
         return pool;
     }
+
+    public static synchronized void configure(int concurrency) {
+        int want = Math.max(1, Math.min(48, concurrency));
+        if (want == poolSize && pool != null) return;
+        poolSize = want;
+        if (pool != null) pool.shutdown();
+        pool = Executors.newFixedThreadPool(want);
+    }
+
+    /** 每个批次注册的收尾动作，done 达到 total 时只执行一次 */
+    private static volatile Runnable finishHook;
+    private static final AtomicBoolean finished = new AtomicBoolean(false);
 
     private static void main(Runnable r) { MAIN.post(r); }
 
@@ -55,8 +74,10 @@ public class Engine {
         final long t0 = System.currentTimeMillis();
         final int total = keys.size();
         final AtomicInteger done = new AtomicInteger();
+        configure(s.concurrency);   // 线程池大小跟随「并发」设置
         final Summary sum = new Summary();
         sum.total = total;
+        finished.set(false);
         final Semaphore sem = new Semaphore(Math.max(1, s.concurrency));
 
         for (final Model.Key k : keys) {
@@ -84,22 +105,26 @@ public class Engine {
                         if (acquired) sem.release();
                         final int d = done.incrementAndGet();
                         if (l != null) main(() -> l.onProgress(d, total));
+                        if (d >= total) fireFinish();
                     }
                 }
             });
         }
-        // 结束检测
-        pool().execute(new Runnable() {
+        // 收尾：由最后一个完成的任务触发（不占用线程忙等）
+        finishHook = new Runnable() {
             public void run() {
-                while (done.get() < total) {
-                    try { Thread.sleep(60); } catch (InterruptedException ignored) {}
-                }
                 running.set(false);
                 sum.cancelled = cancel.get() ? 1 : 0;
                 sum.ms = System.currentTimeMillis() - t0;
                 if (l != null) main(() -> l.onFinish(sum));
             }
-        });
+        };
+    }
+
+    private static void fireFinish() {
+        if (!finished.compareAndSet(false, true)) return;
+        Runnable h = finishHook;
+        if (h != null) h.run();
     }
 
     private static void copyInto(Model.Key dst, Model.Key src) {
@@ -122,10 +147,21 @@ public class Engine {
         // 任务 = 模型 × 可用密钥，但有限制：每个模型只用一个最健康的密钥，除非要求全测
         final List<String> todo = new ArrayList<>(models);
         final int total = todo.size();
+        configure(s.concurrency);
         final Summary sum = new Summary();
         sum.total = total;
         final AtomicInteger done = new AtomicInteger();
         final AtomicInteger ok = new AtomicInteger(), warn = new AtomicInteger(), bad = new AtomicInteger();
+        finished.set(false);
+        finishHook = new Runnable() {
+            public void run() {
+                running.set(false);
+                sum.ok = ok.get(); sum.warn = warn.get(); sum.bad = bad.get();
+                sum.cancelled = cancel.get() ? 1 : 0;
+                sum.ms = System.currentTimeMillis() - t0;
+                if (l != null) main(() -> l.onFinish(sum));
+            }
+        };
         final Semaphore sem = new Semaphore(Math.max(1, s.concurrency));
         final Model.Key best = pickBest(keys);
 
@@ -161,22 +197,11 @@ public class Engine {
                         if (acquired) sem.release();
                         final int d = done.incrementAndGet();
                         if (l != null) main(() -> l.onProgress(d, total));
+                        if (d >= total) fireFinish();
                     }
                 }
             });
         }
-        pool().execute(new Runnable() {
-            public void run() {
-                while (done.get() < total) {
-                    try { Thread.sleep(60); } catch (InterruptedException ignored) {}
-                }
-                running.set(false);
-                sum.ok = ok.get(); sum.warn = warn.get(); sum.bad = bad.get();
-                sum.cancelled = cancel.get() ? 1 : 0;
-                sum.ms = System.currentTimeMillis() - t0;
-                if (l != null) main(() -> l.onFinish(sum));
-            }
-        });
     }
 
     /** 挑出最健康的密钥：优先 OK 且延迟低 */
@@ -211,6 +236,38 @@ public class Engine {
         ListResult out = new ListResult();
         List<Model.Key> ordered = new ArrayList<>(keys);
         java.util.Collections.sort(ordered, (a, b) -> Integer.compare(rank(b), rank(a)));
+
+        // 快速路径：取前 3 个健康密钥并发拉取，谁先成功就用谁的列表。
+        // 常见场景是首选密钥凭据过期/限流，串行要等 3 次超时（最长 3×timeout），
+        // 并发只需一次超时的时间。
+        int probeN = Math.min(3, ordered.size());
+        final java.util.concurrent.atomic.AtomicReference<List<String>> win =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final java.util.concurrent.atomic.AtomicReference<Model.Key> winKey =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(probeN);
+        for (int i = 0; i < probeN; i++) {
+            final Model.Key k = ordered.get(i);
+            if (!k.enabled) { latch.countDown(); continue; }
+            pool().execute(() -> {
+                try {
+                    if (win.get() != null || cancel.get()) return;
+                    List<String> list = Net.listModels(p, k.value, s);
+                    if (list != null && !list.isEmpty() && win.compareAndSet(null, list)) winKey.set(k);
+                } catch (Exception ignored) {
+                } finally { latch.countDown(); }
+            });
+        }
+        try { latch.await(Math.max(10, s.timeoutSec) + 5, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (InterruptedException ignored) {}
+        if (win.get() != null) {
+            out.models = win.get();
+            Model.Key k = winKey.get();
+            out.usedKeyId = k == null ? null : k.id;
+            return out;
+        }
+
+        // 回退：串行逐个试（快速路径全失败时才会走到这里）
         for (Model.Key k : ordered) {
             if (!k.enabled) continue;
             try {

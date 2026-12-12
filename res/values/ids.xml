@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- View.setTag 用的 key，避免新建 int 常量 -->
+    <item name="tag_provider" type="id" />
+    <item name="tag_key" type="id" />
+    <item name="tag_model" type="id" />
+    <item name="tag_lang" type="id" />
+</resources>

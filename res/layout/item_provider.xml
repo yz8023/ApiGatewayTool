@@ -5,7 +5,8 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:layout_marginTop="8dp"
-    android:background="@drawable/bg_card">
+    android:background="@drawable/bg_card"
+    android:clipToOutline="true">
 
     <LinearLayout
         android:id="@+id/head"

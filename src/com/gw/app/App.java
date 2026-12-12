@@ -17,6 +17,9 @@ import java.util.Locale;
 public class App extends Application {
 
     private static App inst;
+    // 注意：绝不能写成 `new Model.Store()`。Robolectric 会为每个测试方法新建
+    // Application 实例，静态字段却跨测试复用，把 store 重新赋值会让持旧引用的
+    // 测试代码与 UI 操作到两个不同对象（v2.6 排查过这个坑）。
     public static final Model.Store store = new Model.Store();
     private static File dataFile;
     private static volatile boolean dirty = false;
@@ -30,6 +33,11 @@ public class App extends Application {
         final Thread.UncaughtExceptionHandler sys = Thread.getDefaultUncaughtExceptionHandler();
         dataFile = new File(getFilesDir(), "store.json");
         load();
+        // 清理上次异常退出留下的临时文件
+        try {
+            File t = new File(dataFile.getAbsolutePath() + ".bak");
+            if (t.exists()) t.delete();
+        } catch (Exception ignored) {}
         // 自动定期保存
         new Thread(() -> {
             while (true) {
@@ -44,14 +52,21 @@ public class App extends Application {
 
     public static synchronized void load() {
         try {
-            if (!dataFile.exists()) return;
-            String json = read(dataFile);
+            File src = dataFile;
+            if (!src.exists()) {
+                File t = new File(dataFile.getAbsolutePath() + ".tmp");
+                if (t.exists()) src = t;
+            }
+            if (!src.exists()) return;
+            String json = read(src);
             Model.Store s = Model.Store.parse(json);
             store.providers.clear(); store.providers.addAll(s.providers);
+            store.accounts.clear(); store.accounts.addAll(s.accounts);
             store.keys.clear(); store.keys.addAll(s.keys);
             store.models.clear(); store.models.putAll(s.models);
             store.pings.clear(); store.pings.addAll(s.pings);
             store.settings = s.settings;
+            store.invalidate();
             // 恢复时把 RUNNING 状态复位
             for (Model.Key k : store.keys) if (k.status == Model.Key.ST_RUNNING) k.status = Model.Key.ST_UNKNOWN;
         } catch (Exception ignored) {}
@@ -65,14 +80,37 @@ public class App extends Application {
             String json = store.toJsonString();
             File tmp = new File(dataFile.getAbsolutePath() + ".tmp");
             write(tmp, json);
-            if (dataFile.exists()) dataFile.delete();
-            tmp.renameTo(dataFile);
+            // 原子替换：先 fsync 再 rename，避免「删了旧的还没换新的」窗口里进程被杀导致数据全丢
+            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp, true)) {
+                fos.getFD().sync();
+            }
+            if (!tmp.renameTo(dataFile)) {
+                // rename 在某些分区上会失败，退回「备份-覆盖」
+                File bak = new File(dataFile.getAbsolutePath() + ".bak");
+                if (dataFile.exists() && dataFile.renameTo(bak)) {
+                    if (!tmp.renameTo(dataFile)) {
+                        bak.renameTo(dataFile);
+                        return;
+                    }
+                    bak.delete();
+                }
+            }
         } catch (Exception ignored) {}
     }
 
+    /** 单线程串行写盘 + 合并请求：短时间多次调用只写一次，避免线程爆炸 */
+    private static final java.util.concurrent.ExecutorService SAVER =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static volatile boolean saveQueued = false;
+
     public static void saveAsync() {
         dirty = true;
-        new Thread(App::save, "save-now").start();
+        if (saveQueued) return;
+        saveQueued = true;
+        SAVER.execute(() -> {
+            saveQueued = false;
+            save();
+        });
     }
 
     static String read(File f) throws Exception {

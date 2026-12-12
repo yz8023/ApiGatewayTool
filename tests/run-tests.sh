@@ -17,10 +17,19 @@ fi
 # 测试用的 App 桩（只是静态 store）
 cat > "$TMP/App.java" <<'JAVA'
 package com.gw.app;
-public class App { public static final Model.Store store = new Model.Store(); }
+public class App {
+    public static final Model.Store store = new Model.Store();
+    public static String uid(String prefix) {
+        return prefix + "_" + (System.nanoTime() & 0xFFFFFF);
+    }
+}
 JAVA
 cp "$PROJ/tests/CoreTests.java" "$TMP/"
-javac --release 8 -nowarn -encoding UTF-8 -classpath "$PLATFORM:$JSON_JAR" -d "$TMP/out" \
+javac --release 8 -nowarn -encoding UTF-8 \
+  -classpath "$PLATFORM:$JSON_JAR:$PROJ/libs/okhttp-3.14.9.jar:$PROJ/libs/okio-1.17.2.jar" -d "$TMP/out" \
   "$TMP/App.java" "$TMP/CoreTests.java" \
-  "$PROJ/src/com/gw/app/Model.java" "$PROJ/src/com/gw/app/SmartParser.java" "$PROJ/src/com/gw/app/Exporter.java"
-java -Dfile.encoding=UTF-8 -cp "$TMP/out:$JSON_JAR" com.gw.app.CoreTests
+  "$PROJ/src/com/gw/app/Model.java" "$PROJ/src/com/gw/app/SmartParser.java" \
+  "$PROJ/src/com/gw/app/Exporter.java" "$PROJ/src/com/gw/app/SiteSync.java" \
+  "$PROJ/src/com/gw/app/BuildConfig.java" "$PROJ/src/com/gw/app/Net.java"
+
+java -Dfile.encoding=UTF-8 -cp "$TMP/out:$JSON_JAR:$PROJ/libs/okhttp-3.14.9.jar:$PROJ/libs/okio-1.17.2.jar" com.gw.app.CoreTests
