@@ -29,6 +29,28 @@ public class Model {
             this.id = id; this.base = base; this.email = email;
         }
 
+        /** 令牌有效期（站点 access_token 一般半小时，这里留出余量） */
+        public static final long TTL = 25 * 60 * 1000L;
+
+        /** 这个账号此刻是否已登录（只判断它自己的令牌，跟别的账号无关） */
+        public boolean loggedIn() {
+            return token != null && !token.isEmpty()
+                    && System.currentTimeMillis() - tokenAt < TTL;
+        }
+
+        /** 已登录还剩多少分钟（未登录返回 0） */
+        public int minutesLeft() {
+            if (token == null || token.isEmpty()) return 0;
+            long left = TTL - (System.currentTimeMillis() - tokenAt);
+            return left <= 0 ? 0 : (int) (left / 60000L);
+        }
+
+        /** 清掉本账号的登录态（不影响其他账号的令牌） */
+        public void logout() {
+            token = "";
+            tokenAt = 0;
+        }
+
         public JSONObject toJson() {
             JSONObject o = new JSONObject();
             try {

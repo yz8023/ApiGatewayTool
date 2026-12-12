@@ -244,6 +244,74 @@ public class CoreTests {
         eq("去掉尾部斜杠", new Model.Account("x", "https://keyruo.com/", "a@b.com").origin(), "https://keyruo.com");
         eq("去掉 api/v1 后缀", new Model.Account("x", "https://keyruo.com/api/v1", "a@b.com").origin(), "https://keyruo.com");
 
+        System.out.println("== 每个账号的登录态互相独立 ==");
+        {
+            Model.Store stX = new Model.Store();
+            Model.Account A = new Model.Account("a1", "https://keyruo.com", "a@x.com");
+            Model.Account B = new Model.Account("a2", "https://keyruo.com", "b@x.com");
+            stX.accounts.add(A); stX.accounts.add(B);
+            // 两个账号都登录
+            A.token = "tokA"; A.tokenAt = System.currentTimeMillis();
+            B.token = "tokB"; B.tokenAt = System.currentTimeMillis();
+            ok("A 已登录", A.loggedIn(), "");
+            ok("B 已登录", B.loggedIn(), "");
+            ok("令牌互不相同", !A.token.equals(B.token), "");
+            ok("正在登录剩余时间 > 0", A.minutesLeft() > 0, "" + A.minutesLeft());
+
+            // A 退出登录：B 完全不受影响
+            A.logout();
+            ok("A 退出后未登录", !A.loggedIn(), "");
+            ok("A 退出后 B 仍登录", B.loggedIn(), "");
+            eq("A 退出后 B 令牌不变", B.token, "tokB");
+            eq("A 退出后 B 剩余时间仍 >0", B.minutesLeft() > 0, true);
+
+            // A 令牌过期：只影响 A
+            A.token = "tokA"; A.tokenAt = System.currentTimeMillis() - Model.Account.TTL - 1000;
+            ok("A 令牌过期 → 未登录", !A.loggedIn(), "");
+            ok("A 过期 → B 仍登录", B.loggedIn(), "");
+            eq("过期账号剩余分钟归零", A.minutesLeft(), 0);
+
+            // 同站点两个账号：各自一个网关，密钥不串
+            java.util.List<SiteSync.RemoteKey> ra = new java.util.ArrayList<>();
+            java.util.List<SiteSync.RemoteKey> rb = new java.util.ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                SiteSync.RemoteKey rk = new SiteSync.RemoteKey();
+                rk.id = "A" + i; rk.key = "sk-aaaa" + i; rk.name = "A-key" + i; rk.status = "active";
+                ra.add(rk);
+                SiteSync.RemoteKey rk2 = new SiteSync.RemoteKey();
+                rk2.id = "B" + i; rk2.key = "sk-bbbb" + i; rk2.name = "B-key" + i; rk2.status = "active";
+                rb.add(rk2);
+            }
+            java.util.Map<String, String> g0 = new java.util.LinkedHashMap<>();
+            SiteSync.Result m1 = SiteSync.merge(stX, A, ra, g0);
+            SiteSync.Result m2 = SiteSync.merge(stX, B, rb, g0);
+            eq("同站点两个账号 → 两个网关", stX.providers.size(), 2);
+            ok("网关 id 不同", !m1.providerId.equals(m2.providerId), "");
+            eq("A 网关密钥数", stX.keysOf(m1.providerId).size(), 2);
+            eq("B 网关密钥数", stX.keysOf(m2.providerId).size(), 2);
+            eq("全库密钥 2+2", stX.keys.size(), 4);
+            boolean leak = false;
+            for (Model.Key kk : stX.keysOf(m1.providerId)) if (kk.value.contains("bbbb")) leak = true;
+            ok("A 的网关里没有 B 的密钥", !leak, "");
+            // 网关名带账号，便于区分
+            ok("网关名含账号前缀", SiteSync.defaultName(A).contains("a"), SiteSync.defaultName(A));
+            ok("两个网关名不同", !SiteSync.defaultName(A).equals(SiteSync.defaultName(B)), "");
+
+            // 重新同步 A（模拟 A 令牌刷新）不会动 B 的令牌
+            A.token = "tokA2"; A.tokenAt = System.currentTimeMillis();
+            SiteSync.merge(stX, A, ra, g0);
+            eq("A 重新同步后 B 令牌不变", B.token, "tokB");
+            eq("A 重新同步后仍是两个网关", stX.providers.size(), 2);
+            eq("A 重新同步后全库密钥仍 4", stX.keys.size(), 4);
+
+            // 存档往返后登录态各自保留
+            String dumpA = stX.toJsonString();
+            Model.Store backA = Model.Store.parse(dumpA);
+            eq("往返后账号数", backA.accounts.size(), 2);
+            ok("往返后 B 仍登录", backA.accounts.get(1).loggedIn(), "");
+            ok("往返后令牌不串号", !backA.accounts.get(0).token.equals(backA.accounts.get(1).token), "");
+        }
+
         System.out.println("\n结果: " + pass + " 通过, " + fail + " 失败");
         if (fail > 0) System.exit(1);
     }

@@ -99,6 +99,8 @@ public class MainActivity extends Activity {
 
     private void bind() {
         list = findViewById(R.id.list);
+        list.setClipToPadding(false);
+        list.setPadding(0, list.getPaddingTop(), 0, U.dp(this, 84));
         scroll = findViewById(R.id.scroll);
         tvSummary = findViewById(R.id.tv_summary);
         progress = findViewById(R.id.progress);
@@ -115,7 +117,7 @@ public class MainActivity extends Activity {
         }
 
         findViewById(R.id.fab).setOnClickListener(v -> {
-            if (page == PAGE_ACCOUNTS) { editAccount(null); return; }
+            if (page == PAGE_ACCOUNTS) { addAccountInline(); return; }
             ImportSheet.show(this, readClipboard(), (p, k) -> {
                     render();
                     if (App.store.settings.autoProbeOnImport) probeAll(false);
@@ -208,8 +210,8 @@ public class MainActivity extends Activity {
             case PAGE_ACCOUNTS:
                 title.setText("账号");
                 filterRow.setVisibility(View.GONE);
-                fab.setVisibility(View.VISIBLE);
-                ((TextView) fab).setText(" 登录站点");
+                // 账号页不挂悬浮按钮：页内「再加一个账号」就在列表里，不挡任何卡片
+                fab.setVisibility(View.GONE);
                 break;
             case PAGE_EXPORT:
                 title.setText("导出");
@@ -854,17 +856,21 @@ public class MainActivity extends Activity {
             TextView t = U.tv(this, "还没有站点账号", 13, U.TEXT2);
             t.setGravity(android.view.Gravity.CENTER);
             empty.addView(t);
-            TextView t2 = U.tv(this, "点右下角「登录站点」添加，支持 keyruo.com 这类面板", 11.5f, U.TEXT3);
+            TextView t2 = U.tv(this, "每个账号一行独立配置，可以同时挂多个账号", 11.5f, U.TEXT3);
             t2.setGravity(android.view.Gravity.CENTER);
             empty.addView(t2, hpad(0, 6, 0, 0));
+            empty.addView(button("添加账号", R.drawable.ic_add, v -> addAccountInline()), hpad(0, 14, 0, 0));
             list.addView(empty, U.lpm(this, -1, -2, 12));
             return;
         }
 
-        list.addView(U.section(this, "已登录账号"), hpad(4, 20, 4, 0));
+        list.addView(U.section(this, "已登录账号（每个账号独立一行配置）"), hpad(4, 20, 4, 0));
         for (final Model.Account a : App.store.accounts) {
             list.addView(accountCard(inf, a), U.lpm(this, -1, -2, 8));
         }
+        LinearLayout addRow = U.group(this);
+        addRow.addView(actionRow("再加一个账号", R.drawable.ic_add, false, this::addAccountInline));
+        list.addView(addRow, U.lpm(this, -1, -2, 10));
 
         LinearLayout tips = U.group(this);
         tips.setPadding(U.dp(this, 16), U.dp(this, 13), U.dp(this, 16), U.dp(this, 13));
@@ -874,64 +880,228 @@ public class MainActivity extends Activity {
         list.addView(tips, hpad(0, 14, 0, 0));
     }
 
+    /**
+     * 一个账号 = 一行独立配置：站点 / 邮箱 / 密码 都能就地在页面上改，
+     * 保存、同步、删除各自独立，不用先关掉前一个账号。
+     */
     private View accountCard(LayoutInflater inf, final Model.Account a) {
-        View card = inf.inflate(R.layout.item_provider, list, false);
-        // 复用网关卡片的骨架：去掉折叠按钮，换成同步按钮
-        card.setBackgroundResource(R.drawable.bg_card);
-        ((TextView) card.findViewById(R.id.tv_monogram)).setText(initial(a.email));
-        ((TextView) card.findViewById(R.id.tv_name)).setText(a.origin().replaceFirst("^https?://", ""));
-        ((TextView) card.findViewById(R.id.tv_url)).setText(a.email);
+        LinearLayout card = U.group(this);
+        card.setPadding(U.dp(this, 14), U.dp(this, 12), U.dp(this, 14), U.dp(this, 12));
 
-        TextView statOk = card.findViewById(R.id.tv_stat_ok);
-        statOk.setText(String.valueOf(a.keyCount));
-        statOk.setTextColor(a.keyCount > 0 ? U.OK : U.BAD);
-        ((TextView) card.findViewById(R.id.tv_stat_total)).setText(" 个密钥");
+        // ---- 标题行：站点 + 邮箱 + 同步状态 ----
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
 
-        ImageView expand = card.findViewById(R.id.btn_expand);
-        expand.setImageResource(R.drawable.ic_refresh);
-        expand.setImageTintList(android.content.res.ColorStateList.valueOf(U.PRIMARY));
-        expand.setOnClickListener(v -> syncAccount(a, true));
+        TextView mono = U.bold(this, initial(a.email), 13, U.PRIMARY);
+        mono.setGravity(android.view.Gravity.CENTER);
+        mono.setBackgroundResource(R.drawable.bg_monogram);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(U.dp(this, 36), U.dp(this, 36));
+        mlp.rightMargin = U.dp(this, 10);
+        head.addView(mono, mlp);
 
-        card.findViewById(R.id.head).setOnClickListener(v -> accountMenu(a));
-        card.findViewById(R.id.btn_more).setOnClickListener(v -> accountMenu(a));
+        final EditText[] edSiteRef = new EditText[1];
+        final EditText[] edMailRef = new EditText[1];
+        final EditText[] edPassRef = new EditText[1];
 
-        LinearLayout body = card.findViewById(R.id.body);
-        body.setVisibility(View.VISIBLE);
+        LinearLayout titles = U.col(this);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        head.addView(titles, tlp);
+        TextView site = U.bold(this, a.origin().replaceFirst("^https?://", ""), 13.5f, U.TEXT);
+        site.setMaxLines(1);
+        site.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titles.addView(site);
+        TextView who = U.tv(this, a.email, 11.5f, U.TEXT3);
+        who.setMaxLines(1);
+        who.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titles.addView(who, hpad(0, 2, 0, 0));
 
+        // 登录态只属于这一个账号：A 过期不影响 B
+        final boolean in = a.loggedIn();
+        LinearLayout side = U.col(this);
+        TextView badge = U.tv(this, in ? ("已登录 · 剩 " + a.minutesLeft() + " 分")
+                        : (a.keyCount > 0 ? (a.keyCount + " 个密钥") : "未登录"),
+                11.5f, in ? U.OK : U.TEXT3);
+        badge.setGravity(Gravity.END);
+        side.addView(badge);
+        TextView auth = U.bold(this, in ? "退出登录" : "登录", 12f, U.PRIMARY);
+        auth.setGravity(Gravity.END);
+        auth.setPadding(0, U.dp(this, 6), 0, 0);
+        auth.setClickable(true);
+        auth.setOnClickListener(v -> {
+            if (!applyAccountEdits(a, edSiteRef[0], edMailRef[0], edPassRef[0])) return;
+            if (in) logoutAccount(a); else loginAccount(a);
+        });
+        side.addView(auth);
+        head.addView(side);
+        card.addView(head);
+
+        // ---- 三行独立配置（就地编辑）----
+        final EditText edSite = DialogX.field(this, "站点地址", a.origin(), false);
+        final EditText edMail = DialogX.field(this, "登录邮箱", a.email, false);
+        final EditText edPass = DialogX.password(this, "登录密码", a.password);
+        edSiteRef[0] = edSite; edMailRef[0] = edMail; edPassRef[0] = edPass;
+        card.addView(configLabel("站点地址"));
+        card.addView(edSite);
+        card.addView(configLabel("登录邮箱"));
+        card.addView(edMail);
+        card.addView(configLabel("登录密码"));
+        card.addView(edPass);
+        TextView hint = U.tv(this, "只保存在本机；改完点「保存」即可，不用重新添加账号", 11, U.TEXT3);
+        card.addView(hint, hpad(0, 8, 0, 0));
+
+        // ---- 状态行 ----
         Model.Provider p = null;
         for (Model.Provider x : App.store.providers) if (a.id.equals(x.accountId)) { p = x; break; }
         int okN = 0, total = 0;
         if (p != null) {
             for (Model.Key k : App.store.keysOf(p.id)) { total++; if (k.status == Model.Key.ST_OK) okN++; }
         }
-
         String line;
+        int lineColor = U.TEXT3;
         if (a.lastError != null && !a.lastError.isEmpty()) {
             line = "上次同步失败：" + a.lastError;
-            body.addView(statusLine(line, U.BAD));
+            lineColor = U.BAD;
+        } else if (!in) {
+            line = "这个账号当前未登录：点「登录」或「保存并同步」重新登录（其他账号不受影响）";
         } else if (a.syncedAt == 0) {
-            body.addView(statusLine("还没同步过，点右上角刷新图标试一次", U.TEXT3));
+            line = "已登录，还没同步过，点「保存并同步」抓取密钥";
         } else {
             line = "上次同步 " + App.ts(a.syncedAt) + " · 站点 " + a.keyCount + " 个密钥"
                     + (p == null ? "" : " · 本机 " + okN + "/" + total + " 可用");
-            body.addView(statusLine(line, U.TEXT3));
         }
+        card.addView(statusLine(line, lineColor));
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, U.dp(this, 10), 0, 0);
-        row.addView(button("立即同步", R.drawable.ic_sync, v -> syncAccount(a, true)));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.leftMargin = U.dp(this, 8);
-        row.addView(button("查看密钥", R.drawable.ic_key, v -> {
+        // ---- 操作行：保存并同步 / 只保存 / 查看密钥 / 删除 ----
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.setPadding(0, U.dp(this, 10), 0, 0);
+        row1.addView(button("保存并同步", R.drawable.ic_sync, v -> {
+            if (!applyAccountEdits(a, edSite, edMail, edPass)) return;
+            editAccountInlineSaved(a);
+        }), weightOnly());
+        row1.addView(button("查看密钥", R.drawable.ic_key, v -> {
             Model.Provider pp = null;
             for (Model.Provider x : App.store.providers) if (a.id.equals(x.accountId)) { pp = x; break; }
             if (pp == null) { U.toast(this, "这个账号还没同步过"); return; }
             expandedId = pp.id;
             setPage(PAGE_KEYS);
-        }), lp);
-        body.addView(row);
+        }), weightMargin(8));
+        row1.setWeightSum(2f);
+        card.addView(row1);
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setWeightSum(2f);
+        row2.setPadding(0, U.dp(this, 8), 0, 0);
+        row2.addView(button("保存配置", R.drawable.ic_save, v -> {
+            if (applyAccountEdits(a, edSite, edMail, edPass)) {
+                App.save();
+                U.toast(this, "已保存这个账号的配置（登录态不变）");
+                editAccountInlineSaved(a);
+            }
+        }), weightOnly());
+        row2.addView(button("删除账号", R.drawable.ic_delete, v -> confirmRemoveAccount(a)), weightMargin(8));
+        card.addView(row2);
         return card;
+    }
+
+    /** 只登录这一个账号：先读页面上的值，再单独登录，不碰别人的令牌 */
+    private void loginAccount(final Model.Account a) {
+        if (a.email == null || a.email.trim().isEmpty()) { U.toast(this, "先填登录邮箱"); return; }
+        if (a.password == null || a.password.isEmpty()) { U.toast(this, "先填登录密码"); return; }
+        U.toast(this, "正在登录 " + a.email + " …");
+        new Thread(() -> {
+            boolean ok;
+            String err = "";
+            try {
+                SiteSync.relogin(a);
+                ok = true;
+            } catch (Exception e) {
+                ok = false;
+                err = e.getMessage() == null ? "登录失败" : e.getMessage();
+                a.lastError = err;
+            }
+            final boolean fok = ok;
+            final String ferr = err;
+            App.saveAsync();
+            ui.post(() -> {
+                lastStructKey = null;
+                render();
+                U.toast(this, fok ? "已登录 " + a.email + "（独立登录态）"
+                        : "登录失败：" + ferr);
+            });
+        }, "site-login").start();
+    }
+
+    /** 只退出这一个账号的登录态，密钥与配置保留 */
+    private void logoutAccount(final Model.Account a) {
+        a.logout();
+        a.lastError = "";
+        App.saveAsync();
+        lastStructKey = null;
+        render();
+        U.toast(this, "已退出 " + a.email + "，其他账号不受影响");
+    }
+
+    /** 把页面上改过的三个值写回账号；有改动就返回 true */
+    private boolean applyAccountEdits(Model.Account a, EditText edSite, EditText edMail, EditText edPass) {
+        String site = edSite.getText().toString().trim();
+        String mail = edMail.getText().toString().trim();
+        String pw = edPass.getText().toString();
+        if (site.isEmpty() || mail.isEmpty()) {
+            U.toast(this, "站点地址和邮箱不能为空");
+            return false;
+        }
+        boolean siteChanged = !site.equals(a.origin());
+        boolean mailChanged = !mail.equals(a.email);
+        boolean pwChanged = !pw.equals(a.password == null ? "" : a.password);
+        a.base = site;
+        a.email = mail;
+        a.password = pw;
+        if (siteChanged || mailChanged || pwChanged) {
+            // 换了站点或账号：旧令牌作废，重新登录
+            a.token = "";
+            a.tokenAt = 0;
+            a.lastError = "";
+            App.saveAsync();
+        }
+        return true;
+    }
+
+    /** 配置改了之后重新渲染 + 同步（保留其余账号不动） */
+    private void editAccountInlineSaved(final Model.Account a) {
+        App.saveAsync();
+        lastStructKey = null;
+        render();
+        syncAccount(a, true);
+    }
+
+    private void confirmRemoveAccount(final Model.Account a) {
+        M3.danger(this, "删除账号", "将停止同步并解除本机关联；已抓取的密钥会一起删除（手动导入的保留）。",
+                "删除", () -> {
+                    String pid = providerIdOf(a);
+                    List<Model.Key> gone = new ArrayList<>(App.store.keysOf(pid));
+                    App.store.keys.removeAll(gone);
+                    for (java.util.Iterator<Model.Provider> it = App.store.providers.iterator(); it.hasNext(); ) {
+                        if (a.id.equals(it.next().accountId)) it.remove();
+                    }
+                    App.store.accounts.remove(a);
+                    App.store.invalidate();
+                    lastStructKey = null;
+                    App.saveAsync();
+                    render();
+                    U.toast(this, "已删除账号");
+                });
+    }
+
+    private TextView configLabel(String text) {
+        TextView t = U.bold(this, text, 11, U.TEXT3);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = U.dp(this, 10);
+        lp.bottomMargin = U.dp(this, 5);
+        t.setLayoutParams(lp);
+        return t;
     }
 
     private View statusLine(String text, int color) {
@@ -989,7 +1159,28 @@ public class MainActivity extends Activity {
         return "";
     }
 
-    /** 新增 / 编辑账号 */
+    /**
+     * 页内直接新增一个账号行（不弹窗）：
+     * 新行默认带上 keyruo.com，填完邮箱密码点「保存并同步」即可；已有账号完全不受影响。
+     */
+    private void addAccountInline() {
+        String base = "https://keyruo.com";
+        // 沿用上一个账号的站点，连续添加同站点不同账号时少打一次字
+        if (!App.store.accounts.isEmpty()) {
+            base = App.store.accounts.get(App.store.accounts.size() - 1).origin();
+        }
+        Model.Account a = new Model.Account(App.uid("a"), base, "");
+        App.store.accounts.add(a);
+        lastStructKey = null;
+        render();
+        // 滚到新行并聚焦邮箱
+        ui.post(() -> {
+            scroll.smoothScrollTo(0, Math.max(0, list.getHeight()));
+            U.toast(this, "新账号已添加：填好邮箱和密码后点「保存并同步」");
+        });
+    }
+
+    /** 新增 / 编辑账号（保留：从菜单里修改时仍可用弹窗方式） */
     private void editAccount(final Model.Account exist) {
         final EditText base = DialogX.field(this, "站点地址", exist == null ? "https://keyruo.com" : exist.origin(), false);
         final EditText email = DialogX.field(this, "登录邮箱", exist == null ? "" : exist.email, false);
@@ -1420,10 +1611,15 @@ public class MainActivity extends Activity {
 
     /* ================== 小部件 ================== */
 
+    /** 等分一行（文字不许被挤成竖排） */
     private LinearLayout.LayoutParams weightMargin(int dp) {
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         l.leftMargin = U.dp(this, dp);
         return l;
+    }
+
+    private LinearLayout.LayoutParams weightOnly() {
+        return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
     }
 
     private View sectionRow(String title, String action, View.OnClickListener cb) {

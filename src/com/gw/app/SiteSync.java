@@ -47,6 +47,8 @@ public class SiteSync {
     /* ==================== 登录 ==================== */
 
     public static String login(Model.Account acc) throws Exception {
+        // 先清掉本账号旧令牌：登录失败时它就停在「未登录」，不会被误当成已登录
+        acc.logout();
         String body = new JSONObject()
                 .put("email", acc.email == null ? "" : acc.email.trim())
                 .put("password", acc.password == null ? "" : acc.password)
@@ -75,12 +77,17 @@ public class SiteSync {
         return token;
     }
 
+    /** 强制重新登录某个账号：只作废它自己的令牌，其他账号的登录态原样保留 */
+    public static String relogin(Model.Account acc) throws Exception {
+        acc.logout();
+        return login(acc);
+    }
+
     private static String ensureToken(Model.Account acc) throws Exception {
-        boolean stale = acc.token == null || acc.token.isEmpty()
-                || System.currentTimeMillis() - acc.tokenAt > 25 * 60 * 1000L;
+        boolean stale = !acc.loggedIn();
         if (stale) {
             if (acc.password == null || acc.password.isEmpty())
-                throw new Exception("登录已过期，请重新输入密码");
+                throw new Exception("请先填写这个账号的登录密码");
             return login(acc);
         }
         return acc.token;
