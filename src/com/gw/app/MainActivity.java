@@ -21,6 +21,7 @@ import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.gw.app.ui.AccountKeys;
 import com.gw.app.ui.DialogX;
 import com.gw.app.ui.ImportSheet;
 import com.gw.app.ui.M3;
@@ -99,8 +100,11 @@ public class MainActivity extends Activity {
 
     private void bind() {
         list = findViewById(R.id.list);
+        // 保留 XML 的左右 16dp 内边距（否则卡片会顶到屏幕边缘、看起来像错位），
+        // 只在底部留出悬浮按钮的高度，避免最后一行被挡住。
         list.setClipToPadding(false);
-        list.setPadding(0, list.getPaddingTop(), 0, U.dp(this, 84));
+        list.setPadding(list.getPaddingLeft(), list.getPaddingTop(),
+                list.getPaddingRight(), U.dp(this, 84));
         scroll = findViewById(R.id.scroll);
         tvSummary = findViewById(R.id.tv_summary);
         progress = findViewById(R.id.progress);
@@ -473,8 +477,14 @@ public class MainActivity extends Activity {
             tvSummary.setText(App.store.accounts.size() + " 个站点账号 · 登录后自动抓取密钥");
         } else {
             tvSummary.setContentDescription("点击检测全部密钥");
-        tvSummary.setText(App.store.providers.size() + " 个网关 · " + ok + "/" + App.store.keys.size()
-                    + " 密钥可用" + (models > 0 ? " · " + models + " 模型" : ""));
+        int impProv = 0, impKeys = 0, impOk = 0;
+        for (Model.Provider p : App.store.providers) {
+            if (p.accountId != null && !p.accountId.isEmpty()) continue;
+            impProv++;
+            for (Model.Key k : App.store.keysOf(p.id)) { impKeys++; if (k.status == Model.Key.ST_OK) impOk++; }
+        }
+        tvSummary.setText(impProv + " 个网关 · " + impOk + "/" + impKeys + " 密钥可用"
+                    + (models > 0 ? " · " + models + " 模型" : ""));
         }
 
         if (page == PAGE_EXPORT || page == PAGE_SETTINGS || page == PAGE_ACCOUNTS) {
@@ -527,6 +537,7 @@ public class MainActivity extends Activity {
         // 按域名分组
         LinkedHashMap<String, List<Model.Provider>> groups = new LinkedHashMap<>();
         for (Model.Provider p : App.store.providers) {
+            if (p.accountId != null && !p.accountId.isEmpty()) continue;   // 账号同步的网关在「账号」页，不混进密钥页
             String g = (p.hostGroup == null || p.hostGroup.isEmpty()) ? SmartParser.hostOf(p.url) : p.hostGroup;
             List<Model.Provider> l = groups.get(g);
             if (l == null) { l = new ArrayList<>(); groups.put(g, l); }
@@ -549,6 +560,7 @@ public class MainActivity extends Activity {
                 TextView act = h.findViewById(R.id.tv_action);
                 act.setText("全测");
                 act.setOnClickListener(v -> probeGroup(e.getValue()));
+                    h.setLayoutParams(U.match());
                 list.addView(h, insertAt++);
             }
             for (Model.Provider p : visible) {
@@ -886,25 +898,25 @@ public class MainActivity extends Activity {
      */
     private View accountCard(LayoutInflater inf, final Model.Account a) {
         LinearLayout card = U.group(this);
-        card.setPadding(U.dp(this, 14), U.dp(this, 12), U.dp(this, 14), U.dp(this, 12));
+        card.setBackgroundResource(R.drawable.bg_card);
+        card.setPadding(U.dp(this, 14), U.dp(this, 13), U.dp(this, 14), U.dp(this, 13));
 
-        // ---- 标题行：站点 + 邮箱 + 同步状态 ----
+        // ---------- 头部：头像 + 站点/邮箱 + 登录态 ----------
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        card.addView(head);
 
-        TextView mono = U.bold(this, initial(a.email), 13, U.PRIMARY);
-        mono.setGravity(android.view.Gravity.CENTER);
+        TextView mono = U.bold(this, initial(a.email != null && !a.email.isEmpty() ? a.email : a.label()),
+                16f, U.TEXT);
+        mono.setGravity(Gravity.CENTER);
         mono.setBackgroundResource(R.drawable.bg_monogram);
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(U.dp(this, 36), U.dp(this, 36));
-        mlp.rightMargin = U.dp(this, 10);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(U.dp(this, 38), U.dp(this, 38));
+        mlp.rightMargin = U.dp(this, 12);
         head.addView(mono, mlp);
 
-        final EditText[] edSiteRef = new EditText[1];
-        final EditText[] edMailRef = new EditText[1];
-        final EditText[] edPassRef = new EditText[1];
-
-        LinearLayout titles = U.col(this);
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         head.addView(titles, tlp);
         TextView site = U.bold(this, a.origin().replaceFirst("^https?://", ""), 13.5f, U.TEXT);
@@ -916,78 +928,133 @@ public class MainActivity extends Activity {
         who.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titles.addView(who, hpad(0, 2, 0, 0));
 
-        // 登录态只属于这一个账号：A 过期不影响 B
         final boolean in = a.loggedIn();
-        LinearLayout side = U.col(this);
-        TextView badge = U.tv(this, in ? ("已登录 · 剩 " + a.minutesLeft() + " 分")
-                        : (a.keyCount > 0 ? (a.keyCount + " 个密钥") : "未登录"),
-                11.5f, in ? U.OK : U.TEXT3);
-        badge.setGravity(Gravity.END);
-        side.addView(badge);
-        TextView auth = U.bold(this, in ? "退出登录" : "登录", 12f, U.PRIMARY);
-        auth.setGravity(Gravity.END);
-        auth.setPadding(0, U.dp(this, 6), 0, 0);
-        auth.setClickable(true);
-        auth.setOnClickListener(v -> {
-            if (!applyAccountEdits(a, edSiteRef[0], edMailRef[0], edPassRef[0])) return;
-            if (in) logoutAccount(a); else loginAccount(a);
-        });
-        side.addView(auth);
-        head.addView(side);
-        card.addView(head);
+        // 不显示「剩几分」：令牌 20 分钟静默自动续期，用户只需要看到是否已登录
+        TextView badge = U.tv(this, in ? "已登录" : "未登录", 11.5f, in ? U.OK : U.TEXT3);
+        badge.setMaxLines(1);
+        head.addView(badge, U.lpm(this, -2, -2, 0));
 
-        // ---- 三行独立配置（就地编辑）----
+        // ---------- 余额 / 额度 ----------
+        int kTotal = 0;
+        double kQuota = 0, kUsed = 0;
+        String pid = providerIdOf(a);
+        if (!pid.isEmpty()) {
+            for (Model.Key k : App.store.keysOf(pid)) {
+                kTotal++;
+                if (k.quota > 0) { kQuota += k.quota; kUsed += Math.max(0, k.quotaUsed); }
+            }
+        }
+        LinearLayout stats = new LinearLayout(this);
+        stats.setOrientation(LinearLayout.HORIZONTAL);
+        stats.setPadding(0, U.dp(this, 12), 0, 0);
+        boolean any = false;
+        if (a.balance >= 0) {
+            stats.addView(statBox("账户余额", money(a.balance), U.OK));
+            any = true;
+        }
+        if (a.quotaLimit > 0) {
+            double left = a.quotaLimit - Math.max(0, a.quotaUsed);
+            stats.addView(statBox("账户额度", money(left) + " / " + money(a.quotaLimit),
+                    left <= 0 ? U.BAD : (left / a.quotaLimit < 0.2 ? U.WARN : U.PRIMARY), true));
+            any = true;
+        }
+        if (kQuota > 0) {
+            double left = kQuota - kUsed;
+            stats.addView(statBox("密钥额度合计", money(left) + " / " + money(kQuota),
+                    left <= 0 ? U.BAD : U.PRIMARY, true));
+            any = true;
+        } else if (kTotal > 0) {
+            stats.addView(statBox("密钥", kTotal + " 个", U.TEXT2, true));
+            any = true;
+        }
+        if (any) card.addView(stats);
+
+        if (a.balAt > 0 || (any && a.balance < 0)) {
+            String bt = a.balance >= 0
+                    ? "余额读取于 " + App.ts(a.balAt)
+                    : "站点未提供余额接口 · 同步时自动重试";
+            card.addView(U.tv(this, bt, 10.5f, U.TEXT3), hpad(0, 7, 0, 0));
+        }
+
+        // ---------- 配置（就地编辑） ----------
         final EditText edSite = DialogX.field(this, "站点地址", a.origin(), false);
         final EditText edMail = DialogX.field(this, "登录邮箱", a.email, false);
         final EditText edPass = DialogX.password(this, "登录密码", a.password);
-        edSiteRef[0] = edSite; edMailRef[0] = edMail; edPassRef[0] = edPass;
+
         card.addView(configLabel("站点地址"));
         card.addView(edSite);
-        card.addView(configLabel("登录邮箱"));
-        card.addView(edMail);
-        card.addView(configLabel("登录密码"));
-        card.addView(edPass);
-        TextView hint = U.tv(this, "只保存在本机；改完点「保存」即可，不用重新添加账号", 11, U.TEXT3);
-        card.addView(hint, hpad(0, 8, 0, 0));
 
-        // ---- 状态行 ----
-        Model.Provider p = null;
-        for (Model.Provider x : App.store.providers) if (a.id.equals(x.accountId)) { p = x; break; }
-        int okN = 0, total = 0;
-        if (p != null) {
-            for (Model.Key k : App.store.keysOf(p.id)) { total++; if (k.status == Model.Key.ST_OK) okN++; }
-        }
+        card.addView(configLabel("登录邮箱 / 密码"));
+        LinearLayout pair = new LinearLayout(this);
+        pair.setOrientation(LinearLayout.HORIZONTAL);
+        pair.setGravity(Gravity.CENTER_VERTICAL);
+        pair.addView(edMail, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.05f));
+
+        LinearLayout pwWrap = new LinearLayout(this);
+        pwWrap.setOrientation(LinearLayout.HORIZONTAL);
+        pwWrap.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams pwp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        pwp.leftMargin = U.dp(this, 8);
+        pair.addView(pwWrap, pwp);
+        pwWrap.addView(edPass, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        // 密码显隐：矢量眼睛，点一下切明文 / 圆点
+        final ImageView eye = new ImageView(this);
+        eye.setImageResource(R.drawable.ic_visibility_off);
+        eye.setImageTintList(android.content.res.ColorStateList.valueOf(U.TEXT3));
+        eye.setPadding(U.dp(this, 9), U.dp(this, 9), U.dp(this, 9), U.dp(this, 9));
+        eye.setClickable(true);
+        eye.setContentDescription("显示密码");
+        eye.setOnClickListener(v -> {
+            boolean masked = (edPass.getInputType()
+                    & android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD) != 0;
+            if (masked) {
+                edPass.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                        | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                eye.setImageResource(R.drawable.ic_visibility);
+                eye.setContentDescription("隐藏密码");
+            } else {
+                edPass.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                        | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                eye.setImageResource(R.drawable.ic_visibility_off);
+                eye.setContentDescription("显示密码");
+            }
+            edPass.setSelection(edPass.getText().length());
+        });
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(U.dp(this, 38), U.dp(this, 38));
+        elp.leftMargin = U.dp(this, 2);
+        pwWrap.addView(eye, elp);
+        card.addView(pair);
+
+        card.addView(U.tv(this, "只保存在本机 · 令牌自动续期，不用反复输入密码", 11, U.TEXT3),
+                hpad(0, 8, 0, 0));
+
+        // ---------- 状态行 ----------
         String line;
         int lineColor = U.TEXT3;
         if (a.lastError != null && !a.lastError.isEmpty()) {
             line = "上次同步失败：" + a.lastError;
             lineColor = U.BAD;
-        } else if (!in) {
-            line = "这个账号当前未登录：点「登录」或「保存并同步」重新登录（其他账号不受影响）";
-        } else if (a.syncedAt == 0) {
-            line = "已登录，还没同步过，点「保存并同步」抓取密钥";
+        } else if (kTotal > 0 && a.syncedAt > 0) {
+            line = "上次同步 " + App.ts(a.syncedAt) + " · 本站 " + kTotal + " 个密钥";
         } else {
-            line = "上次同步 " + App.ts(a.syncedAt) + " · 站点 " + a.keyCount + " 个密钥"
-                    + (p == null ? "" : " · 本机 " + okN + "/" + total + " 可用");
+            line = "还没同步过，点「保存并同步」抓取密钥与余额";
         }
         card.addView(statusLine(line, lineColor));
 
-        // ---- 操作行：保存并同步 / 只保存 / 查看密钥 / 删除 ----
+        // ---------- 操作 ----------
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
         row1.setPadding(0, U.dp(this, 10), 0, 0);
+        row1.setWeightSum(2f);
         row1.addView(button("保存并同步", R.drawable.ic_sync, v -> {
             if (!applyAccountEdits(a, edSite, edMail, edPass)) return;
             editAccountInlineSaved(a);
         }), weightOnly());
         row1.addView(button("查看密钥", R.drawable.ic_key, v -> {
-            Model.Provider pp = null;
-            for (Model.Provider x : App.store.providers) if (a.id.equals(x.accountId)) { pp = x; break; }
-            if (pp == null) { U.toast(this, "这个账号还没同步过"); return; }
-            expandedId = pp.id;
-            setPage(PAGE_KEYS);
+            if (pid.isEmpty()) { U.toast(this, "这个账号还没同步过"); return; }
+            AccountKeys.show(this, a);
         }), weightMargin(8));
-        row1.setWeightSum(2f);
         card.addView(row1);
 
         LinearLayout row2 = new LinearLayout(this);
@@ -997,13 +1064,54 @@ public class MainActivity extends Activity {
         row2.addView(button("保存配置", R.drawable.ic_save, v -> {
             if (applyAccountEdits(a, edSite, edMail, edPass)) {
                 App.save();
-                U.toast(this, "已保存这个账号的配置（登录态不变）");
-                editAccountInlineSaved(a);
+                lastStructKey = null;
+                render();
+                U.toast(this, "已保存这个账号的配置");
             }
         }), weightOnly());
         row2.addView(button("删除账号", R.drawable.ic_delete, v -> confirmRemoveAccount(a)), weightMargin(8));
         card.addView(row2);
+
+        TextView auth = U.tv(this, in ? "退出登录（只影响这个账号）" : "单独登录这个账号", 11.5f, U.PRIMARY);
+        auth.setGravity(Gravity.CENTER);
+        auth.setPadding(0, U.dp(this, 10), 0, U.dp(this, 2));
+        auth.setClickable(true);
+        auth.setOnClickListener(v -> {
+            if (!applyAccountEdits(a, edSite, edMail, edPass)) return;
+            if (in) logoutAccount(a); else loginAccount(a);
+        });
+        card.addView(auth);
         return card;
+    }
+
+    /** 余额/额度小格；second=true 时左边留间距 */
+    private View statBox(String label, String value, int color) {
+        return statBox(label, value, color, false);
+    }
+
+    private View statBox(String label, String value, int color, boolean gap) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView l = U.tv(this, label, 10.5f, U.TEXT3);
+        l.setMaxLines(1);
+        box.addView(l);
+        TextView v = U.bold(this, value, 13f, color);
+        v.setMaxLines(1);
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        box.addView(v, hpad(0, 2, 0, 0));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.leftMargin = U.dp(this, gap ? 8 : 0);
+        box.setLayoutParams(lp);
+        return box;
+    }
+
+    /** 金额显示（站点用美元计价），去掉多余的 0 */
+    private String money(double v) {
+        if (v < 0) return "—";
+        String t = String.format(java.util.Locale.US, "%.4f", v);
+        while (t.endsWith("0")) t = t.substring(0, t.length() - 1);
+        if (t.endsWith(".")) t = t.substring(0, t.length() - 1);
+        return "$" + t;
     }
 
     /** 只登录这一个账号：先读页面上的值，再单独登录，不碰别人的令牌 */
@@ -1422,6 +1530,7 @@ public class MainActivity extends Activity {
         final View cardView = card;
         View.OnClickListener toggle = v -> {
             expandedId = open ? null : p.id;
+            collapseNow(cardView);      // 先立刻收起/展开，渲染后台再做补齐
             render();
             if (!open) {
                 final int top = cardView.getTop();
@@ -1440,6 +1549,32 @@ public class MainActivity extends Activity {
             else fillModels(body, p, models(p.id));
         }
         return card;
+    }
+
+    /**
+     * 点击表头时立刻把 body 收起/展开（同步生效），
+     * 之后 render() 再补齐内容；这样点一下就有反应，不会出现「展开/收起无效」。
+     */
+    private void collapseNow(View card) {
+        if (card == null) return;
+        LinearLayout body = card.findViewById(R.id.body);
+        if (body == null) return;
+        boolean shouldShow = bodyShouldShow(card);
+        if (!shouldShow) body.removeAllViews();          // 收起：内容也清掉，不会再露出来
+        body.setVisibility(shouldShow ? View.VISIBLE : View.GONE);
+        card.setBackgroundResource(shouldShow ? R.drawable.bg_card_open : R.drawable.bg_card);
+        ImageView ex = card.findViewById(R.id.btn_expand);
+        if (ex != null) {
+            ex.setImageResource(shouldShow ? R.drawable.ic_expand_less : R.drawable.ic_expand_more);
+            ex.setImageTintList(android.content.res.ColorStateList.valueOf(shouldShow ? U.PRIMARY : U.TEXT2));
+        }
+    }
+
+    /** 这张卡片对应的网关是否处于展开状态 */
+    private boolean bodyShouldShow(View card) {
+        Object tag = card.findViewById(R.id.head).getTag(R.id.tag_provider);
+        String pid = tag == null ? null : String.valueOf(tag);
+        return pid != null && expandedId != null && expandedId.equals(pid);
     }
 
     /* -------- 密钥视图 -------- */
@@ -1470,6 +1605,41 @@ public class MainActivity extends Activity {
             }), l);
             body.addView(row);
         }
+    }
+
+    /**
+     * 读取每个密钥在站点上的额度（/keys/{id}）。只对「账号同步来的」密钥有效，
+     * 手动导入的密钥站点不认，直接跳过。
+     */
+    private void fetchKeyQuotas(final Model.Provider p) {
+        final Model.Account acc = p.accountId == null ? null : App.store.account(p.accountId);
+        if (acc == null) { U.toast(this, "手动导入的密钥没有站点额度，只有账号同步的密钥能读"); return; }
+        final List<Model.Key> ks = new ArrayList<>(App.store.keysOf(p.id));
+        if (ks.isEmpty()) { U.toast(this, "没有密钥"); return; }
+        U.toast(this, "正在读取 " + ks.size() + " 个密钥的额度 …");
+        new Thread(() -> {
+            int okN = 0;
+            for (Model.Key k : ks) {
+                String rid = k.remoteId == null ? "" : k.remoteId;
+                if (rid.isEmpty()) continue;
+                SiteSync.RemoteKey rk = new SiteSync.RemoteKey();
+                rk.id = rid;
+                if (SiteSync.fetchKeyQuota(acc, rk)) {
+                    k.quota = rk.quota;
+                    k.quotaUsed = rk.quotaUsed;
+                    if (rk.todayCost >= 0) k.todayCost = rk.todayCost;
+                    if (rk.totalCost >= 0) k.totalCost = rk.totalCost;
+                    okN++;
+                }
+            }
+            final int n = okN;
+            App.saveAsync();
+            ui.post(() -> {
+                lastStructKey = null;
+                render();
+                U.toast(this, n == 0 ? "站点没有返回这些密钥的额度" : "已读取 " + n + " 个密钥的额度");
+            });
+        }, "key-quota").start();
     }
 
     private View keyRow(final Model.Provider p, final Model.Key k) {
@@ -1907,6 +2077,7 @@ public class MainActivity extends Activity {
                 M3.item("查看完整密钥", R.drawable.ic_visibility),
                 M3.item("编辑密钥", R.drawable.ic_create),
                 M3.item("立即检测", R.drawable.ic_bolt),
+                M3.item("读取站点额度", R.drawable.ic_account, quotaLabel(k), false),
                 M3.item(k.enabled ? "停用（检测和导出时跳过）" : "启用此密钥",
                         k.enabled ? R.drawable.ic_close : R.drawable.ic_check),
                 M3.divider(),
@@ -1929,7 +2100,8 @@ public class MainActivity extends Activity {
                     });
                     break;
                 case 3: probeSingle(p, k); break;
-                case 4:
+                case 4: fetchKeyQuotas(p); break;
+                case 5:
                     // 用菜单打开时算好的目标状态，重复触发也不会来回翻转
                     k.enabled = wantEnabled;
                     App.saveAsync();
@@ -1946,6 +2118,15 @@ public class MainActivity extends Activity {
                     break;
             }
         }).show();
+    }
+
+    /** 菜单里显示该密钥当前额度 */
+    private String quotaLabel(Model.Key k) {
+        if (k.quota > 0) {
+            double left = k.quota - Math.max(0, k.quotaUsed);
+            return "剩余 " + money(left) + " / " + money(k.quota);
+        }
+        return k.quotaUsed >= 0 ? "已用 " + money(k.quotaUsed) : "站点额度（未读取）";
     }
 
     /* ================== 编辑 ================== */

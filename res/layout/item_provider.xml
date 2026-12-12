@@ -23,6 +23,10 @@
             android:id="@+id/tv_monogram"
             android:layout_width="38dp"
             android:layout_height="38dp"
+            android:minWidth="38dp"
+            android:minHeight="38dp"
+            android:maxWidth="38dp"
+            android:maxHeight="38dp"
             android:background="@drawable/bg_monogram"
             android:gravity="center"
             android:textColor="@color/on_primary_container"
@@ -33,6 +37,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:minWidth="0dp"
             android:layout_marginLeft="12dp"
             android:orientation="vertical">
 
@@ -73,8 +78,10 @@
         <ImageView
             android:id="@+id/btn_more"
             style="@style/Btn.Icon"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:minWidth="36dp"
+            android:minHeight="36dp"
             android:layout_marginLeft="2dp"
             android:src="@drawable/ic_more"
             android:padding="9dp" />
@@ -82,8 +89,9 @@
         <ImageView
             android:id="@+id/btn_expand"
             style="@style/Btn.Icon"
-            android:layout_width="36dp"
-            android:layout_height="40dp"
+            android:layout_width="32dp"
+            android:layout_height="36dp"
+            android:layout_marginLeft="2dp"
             android:src="@drawable/ic_expand_more"
             android:padding="9dp" />
     </LinearLayout>

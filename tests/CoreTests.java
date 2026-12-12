@@ -312,6 +312,54 @@ public class CoreTests {
             ok("往返后令牌不串号", !backA.accounts.get(0).token.equals(backA.accounts.get(1).token), "");
         }
 
+        System.out.println("== 余额 / 额度 / 页面隔离 ==");
+        {
+            Model.Store stQ = new Model.Store();
+            Model.Account AQ = new Model.Account("aq", "https://keyruo.com", "q@x.com");
+            stQ.accounts.add(AQ);
+            AQ.balance = 12.3456;
+            ok("余额写入", AQ.balance == 12.3456, "");
+            AQ.quotaLimit = 20; AQ.quotaUsed = 7.5;
+            eq("额度剩余", Math.round((AQ.quotaLimit - AQ.quotaUsed) * 100) / 100.0, 12.5);
+
+            // 密钥额度随同步写进本地
+            java.util.List<SiteSync.RemoteKey> rq = new java.util.ArrayList<>();
+            SiteSync.RemoteKey kq = new SiteSync.RemoteKey();
+            kq.id = "q1"; kq.key = "sk-qqqqqqqq"; kq.name = "额度钥匙"; kq.status = "active";
+            kq.quota = 10; kq.quotaUsed = 2.5; kq.todayCost = 0.35; kq.totalCost = 2.5;
+            rq.add(kq);
+            java.util.Map<String, String> gq = new java.util.LinkedHashMap<>();
+            SiteSync.Result mq = SiteSync.merge(stQ, AQ, rq, gq);
+            Model.Key localq = stQ.keysOf(mq.providerId).get(0);
+            eq("密钥总额度", localq.quota, 10.0);
+            eq("密钥已用额度", localq.quotaUsed, 2.5);
+            eq("密钥今日花费", localq.todayCost, 0.35);
+            eq("密钥累计花费", localq.totalCost, 2.5);
+
+            // 额度变化会更新，不会新建第二条
+            kq.quotaUsed = 4;
+            SiteSync.merge(stQ, AQ, rq, gq);
+            eq("额度更新后仍 1 条密钥", stQ.keysOf(mq.providerId).size(), 1);
+            eq("已用额度已更新", stQ.keysOf(mq.providerId).get(0).quotaUsed, 4.0);
+
+            // 账号网关不回账号页/密钥页混排：手动导入的网关标 imported
+            Model.Provider pq = new Model.Provider("pq", "手动", "https://x.com/v1");
+            ok("手动导入网关 imported=true", pq.imported, "");
+            Model.Provider auto = stQ.provider(mq.providerId);
+            ok("账号同步网关 imported=false", !auto.imported, "");
+            eq("账号同步网关带 accountId", auto.accountId, "aq");
+
+            // 账户余额/额度存档往返
+            String dq = stQ.toJsonString();
+            Model.Store bq = Model.Store.parse(dq);
+            eq("余额往返", bq.accounts.get(0).balance, 12.3456);
+            eq("额度上限往返", bq.accounts.get(0).quotaLimit, 20.0);
+            eq("密钥额度往返", bq.keys.get(0).quota, 10.0);
+            eq("密钥已用往返", bq.keys.get(0).quotaUsed, 4.0);
+            ok("网关 imported 往返", !bq.providers.get(0).imported, "");
+            eq("网关 accountId 往返", bq.providers.get(0).accountId, "aq");
+        }
+
         System.out.println("\n结果: " + pass + " 通过, " + fail + " 失败");
         if (fail > 0) System.exit(1);
     }

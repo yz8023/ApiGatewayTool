@@ -23,14 +23,24 @@ public class Model {
         public long syncedAt;
         public int keyCount;
         public String lastError = "";
+        /** 站点余额（USD），-1 表示站点没返回 */
+        public double balance = -1;
+        /** 账户总额度与已用（部分站点有），-1 表示没有 */
+        public double quotaLimit = -1;
+        public double quotaUsed = -1;
+        /** 余额/额度最近一次读取时间 */
+        public long balAt = 0;
 
         public Account() {}
         public Account(String id, String base, String email) {
             this.id = id; this.base = base; this.email = email;
         }
 
-        /** 令牌有效期（站点 access_token 一般半小时，这里留出余量） */
-        public static final long TTL = 25 * 60 * 1000L;
+        /**
+         * 令牌有效期。站点 access_token 一般半小时，这里按 20 分钟主动续期，
+         * 续期是全自动的（用本机保存的密码静默重新登录），用户不需要管「还剩几分」。
+         */
+        public static final long TTL = 20 * 60 * 1000L;
 
         /** 这个账号此刻是否已登录（只判断它自己的令牌，跟别的账号无关） */
         public boolean loggedIn() {
@@ -60,6 +70,10 @@ public class Model {
                 o.put("tokenAt", tokenAt); o.put("syncedAt", syncedAt);
                 o.put("keyCount", keyCount);
                 o.put("lastError", lastError == null ? "" : lastError);
+                o.put("balance", balance);
+                o.put("quotaLimit", quotaLimit);
+                o.put("quotaUsed", quotaUsed);
+                o.put("balAt", balAt);
             } catch (Exception ignored) {}
             return o;
         }
@@ -75,6 +89,10 @@ public class Model {
             a.syncedAt = o.optLong("syncedAt", 0);
             a.keyCount = o.optInt("keyCount", 0);
             a.lastError = o.optString("lastError", "");
+            a.balance = o.optDouble("balance", -1);
+            a.quotaLimit = o.optDouble("quotaLimit", -1);
+            a.quotaUsed = o.optDouble("quotaUsed", -1);
+            a.balAt = o.optLong("balAt", 0);
             return a;
         }
 
@@ -102,6 +120,8 @@ public class Model {
         public String apiMode = "";  // 自动探测出可用协议: chat / responses / anthropic
         /** 同一网关地址的自动归类组（host 相同即同组） */
         public String hostGroup = "";
+        /** true = 手动导入/新增的网关；false = 由站点账号同步生成（两类在界面上分开显示） */
+        public boolean imported = true;
 
         public Provider() {}
 
@@ -120,7 +140,9 @@ public class Model {
                 o.put("url", url);
                 o.put("createdAt", createdAt);
                 o.put("apiMode", apiMode == null ? "" : apiMode);
+                o.put("accountId", accountId == null ? "" : accountId);
                 o.put("hostGroup", hostGroup == null ? "" : hostGroup);
+                o.put("imported", imported);
             } catch (Exception ignored) {}
             return o;
         }
@@ -132,7 +154,10 @@ public class Model {
             p.url = o.optString("url", "");
             p.createdAt = o.optLong("createdAt", System.currentTimeMillis());
             p.apiMode = o.optString("apiMode", "");
+            p.accountId = o.optString("accountId", "");
+            if (p.accountId == null || p.accountId.isEmpty()) p.accountId = null;
             p.hostGroup = o.optString("hostGroup", "");
+            p.imported = o.optBoolean("imported", true);
             return p;
         }
     }
@@ -161,7 +186,11 @@ public class Model {
         public String remoteId;       // 站点上的密钥 id（同步用）
         public String groupName;      // 站点分组名
         public String remoteStatus;   // active / quota_exhausted / expired ...
-        public double quota = -1;     // 额度（若有）
+        public double quota = -1;      // 站点上的总额度（USD），-1 = 不限/未知
+        public double quotaUsed = -1;  // 已用额度
+        public double todayCost = -1;  // 今日花费
+        public double totalCost = -1;  // 累计花费
+        public String expiresAt = "";  // 过期时间（原样）
 
         public double balance = -1;   // 若网关提供余额
         public String balanceText = "";
@@ -191,6 +220,10 @@ public class Model {
                 o.put("groupName", groupName == null ? "" : groupName);
                 o.put("remoteStatus", remoteStatus == null ? "" : remoteStatus);
                 o.put("quota", quota);
+                o.put("quotaUsed", quotaUsed);
+                o.put("todayCost", todayCost);
+                o.put("totalCost", totalCost);
+                o.put("expiresAt", expiresAt == null ? "" : expiresAt);
                 o.put("balance", balance);
                 o.put("balanceText", balanceText == null ? "" : balanceText);
             } catch (Exception ignored) {}
@@ -214,6 +247,10 @@ public class Model {
             k.groupName = o.optString("groupName", "");
             k.remoteStatus = o.optString("remoteStatus", "");
             k.quota = o.optDouble("quota", -1);
+            k.quotaUsed = o.optDouble("quotaUsed", -1);
+            k.todayCost = o.optDouble("todayCost", -1);
+            k.totalCost = o.optDouble("totalCost", -1);
+            k.expiresAt = o.optString("expiresAt", "");
             k.balance = o.optDouble("balance", -1);
             k.balanceText = o.optString("balanceText", "");
             return k;

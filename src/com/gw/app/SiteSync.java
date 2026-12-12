@@ -102,6 +102,11 @@ public class SiteSync {
         public String groupId = "";
         public String groupName = "";
         public String status = "";
+        public double quota = -1;       // 总额度
+        public double quotaUsed = -1;   // 已用
+        public double todayCost = -1;
+        public double totalCost = -1;
+        public String expiresAt = "";
     }
 
     public static List<RemoteKey> fetchKeys(Model.Account acc) throws Exception {
@@ -131,6 +136,15 @@ public class SiteSync {
                 k.groupId = g == null || g == JSONObject.NULL ? "" : String.valueOf(g);
                 k.groupName = it.optString("group_name", "");
                 k.status = it.optString("status", "");
+                k.quota = num(it, "quota");
+                k.quotaUsed = num(it, "quota_used");
+                k.expiresAt = it.optString("expires_at", "");
+                JSONObject st = it.optJSONObject("stats");
+                if (st == null) st = it.optJSONObject("usage_stats");
+                if (st != null) {
+                    k.todayCost = num(st, "today_actual_cost");
+                    k.totalCost = num(st, "total_actual_cost");
+                }
                 if (k.key.isEmpty()) continue;
                 out.add(k);
             }
@@ -159,6 +173,93 @@ public class SiteSync {
         return m;
     }
 
+    /** JSON 里的数字可能是字符串、整数、null，统一成 double（缺省 -1） */
+    static double num(JSONObject o, String key) {
+        if (o == null) return -1;
+        Object v = o.opt(key);
+        if (v == null || v == JSONObject.NULL) return -1;
+        if (v instanceof Number) return ((Number) v).doubleValue();
+        try { return Double.parseDouble(String.valueOf(v).trim()); } catch (Exception e) { return -1; }
+    }
+
+    /* ==================== 账号余额 / 额度 ==================== */
+
+    /**
+     * 读取账号余额与额度。站点不提供时返回 false，界面显示「站点未提供」。
+     * 依次尝试：/user/profile（余额）、/user/platform-quotas、/user/dedicated-balance、
+     * /user/che（签到/福利余额）。
+     */
+    public static boolean fetchBalance(Model.Account acc) {
+        boolean got = false;
+        try {
+            String t = ensureToken(acc);
+            Net.Res r = Net.send(acc.origin() + "/api/v1/user/profile", "GET", null, t, 20);
+            JSONObject o = parseObj(r.body);
+            JSONObject d = o == null ? null : o.optJSONObject("data");
+            if (d == null && o != null) d = o;      // 有的实现直接把字段放顶层
+            if (d != null) {
+                double b = num(d, "balance");
+                if (b < 0) b = num(d, "dedicated_balance");
+                if (b >= 0) { acc.balance = b; got = true; }
+                double q = num(d, "quota");
+                if (q >= 0) acc.quotaLimit = q;
+                double qu = num(d, "quota_used");
+                if (qu >= 0) acc.quotaUsed = qu;
+            }
+        } catch (Exception ignored) {}
+        if (acc.balance < 0) {
+            try {
+                String t = ensureToken(acc);
+                Net.Res r = Net.send(acc.origin() + "/api/v1/user/dedicated-balance", "GET", null, t, 20);
+                JSONObject o = parseObj(r.body);
+                JSONObject d = o == null ? null : o.optJSONObject("data");
+                double b = num(d, "balance");
+                if (b >= 0) { acc.balance = b; got = true; }
+            } catch (Exception ignored) {}
+        }
+        if (acc.balance < 0) {
+            try {
+                String t = ensureToken(acc);
+                Net.Res r = Net.send(acc.origin() + "/api/v1/user/platform-quotas", "GET", null, t, 20);
+                JSONObject o = parseObj(r.body);
+                Object d = o == null ? null : o.opt("data");
+                if (d instanceof JSONArray) {
+                    double sum = 0; boolean any = false;
+                    JSONArray arr = (JSONArray) d;
+                    for (int i = 0; i < arr.length(); i++) {
+                        double b = num(arr.optJSONObject(i), "balance");
+                        if (b >= 0) { sum += b; any = true; }
+                    }
+                    if (any) { acc.balance = sum; got = true; }
+                }
+            } catch (Exception ignored) {}
+        }
+        if (got) acc.balAt = System.currentTimeMillis();
+        return got;
+    }
+
+    /** 读某个密钥在站点上的额度（/keys/{id}），返回是否拿到 */
+    public static boolean fetchKeyQuota(Model.Account acc, RemoteKey rk) {
+        if (rk.id == null || rk.id.isEmpty()) return false;
+        try {
+            String t = ensureToken(acc);
+            Net.Res r = Net.send(acc.origin() + "/api/v1/keys/" + rk.id, "GET", null, t, 20);
+            JSONObject o = parseObj(r.body);
+            JSONObject d = o == null ? null : o.optJSONObject("data");
+            if (d == null) return false;
+            double q = num(d, "quota");
+            if (q >= 0) rk.quota = q;
+            double qu = num(d, "quota_used");
+            if (qu >= 0) rk.quotaUsed = qu;
+            JSONObject st = d.optJSONObject("stats");
+            if (st != null) {
+                rk.todayCost = num(st, "today_actual_cost");
+                rk.totalCost = num(st, "total_actual_cost");
+            }
+            return q >= 0 || qu >= 0;
+        } catch (Exception ignored) { return false; }
+    }
+
     private static JSONObject parseObj(String body) {
         if (body == null || body.trim().isEmpty()) return null;
         try { return new JSONObject(body); } catch (Exception e) { return null; }
@@ -171,7 +272,10 @@ public class SiteSync {
         try {
             List<RemoteKey> remote = fetchKeys(acc);
             Map<String, String> groups = fetchGroups(acc);
-            return merge(store, acc, remote, groups);
+            Result r = merge(store, acc, remote, groups);
+            // 账号余额顺带刷新（站点不支持就保持「未提供」）
+            fetchBalance(acc);
+            return r;
         } catch (Exception e) {
             res.ok = false;
             res.error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -192,6 +296,7 @@ public class SiteSync {
             if (p == null) {
                 p = new Model.Provider(App.uid("p"), defaultName(acc), acc.origin() + "/v1");
                 p.accountId = acc.id;
+                p.imported = false;
                 p.hostGroup = SmartParser.hostOf(p.url);
                 store.providers.add(0, p);
             }
@@ -212,6 +317,9 @@ public class SiteSync {
                 if (group == null || group.isEmpty()) group = rk.groupName;
                 if (k == null) {
                     k = new Model.Key(App.uid("k"), p.id, rk.key);
+                    k.quota = rk.quota; k.quotaUsed = rk.quotaUsed;
+                    k.todayCost = rk.todayCost; k.totalCost = rk.totalCost;
+                    k.expiresAt = rk.expiresAt;
                     k.remoteId = rk.id;
                     k.note = rk.name;
                     k.groupName = group;
@@ -229,6 +337,12 @@ public class SiteSync {
                         if ("inactive".equalsIgnoreCase(rk.status)) k.enabled = false;
                         changed = true;
                     }
+                    if (rk.quota >= 0 && rk.quota != k.quota) { k.quota = rk.quota; changed = true; }
+                    if (rk.quotaUsed >= 0 && rk.quotaUsed != k.quotaUsed) { k.quotaUsed = rk.quotaUsed; changed = true; }
+                    if (rk.todayCost >= 0 && rk.todayCost != k.todayCost) { k.todayCost = rk.todayCost; changed = true; }
+                    if (rk.totalCost >= 0 && rk.totalCost != k.totalCost) { k.totalCost = rk.totalCost; changed = true; }
+                    if (rk.expiresAt != null && !rk.expiresAt.isEmpty()
+                            && !rk.expiresAt.equals(k.expiresAt)) { k.expiresAt = rk.expiresAt; changed = true; }
                     if (changed) res.updated++;
                 }
                 seen.put(k.id, k);
