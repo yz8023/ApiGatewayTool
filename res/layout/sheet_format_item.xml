@@ -4,14 +4,14 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:layout_marginTop="7dp"
-    android:background="@drawable/bg_inset"
+    android:layout_marginTop="6dp"
+    android:background="@drawable/bg_key_row"
     android:clickable="true"
     android:focusable="true"
-    android:paddingLeft="13dp"
+    android:paddingLeft="14dp"
     android:paddingRight="12dp"
-    android:paddingTop="11dp"
-    android:paddingBottom="11dp">
+    android:paddingTop="12dp"
+    android:paddingBottom="12dp">
 
     <LinearLayout
         android:layout_width="0dp"
@@ -25,7 +25,7 @@
             android:layout_height="wrap_content"
             android:maxLines="1"
             android:ellipsize="end"
-            android:textColor="@color/text"
+            android:textColor="@color/on_surface"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -36,14 +36,13 @@
             android:layout_marginTop="2dp"
             android:maxLines="1"
             android:ellipsize="end"
-            style="@style/T.Meta" />
+            style="@style/Text.Supporting" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/tv_lang"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:textColor="@color/accent"
-        android:background="@drawable/bg_chip_accent"
-        style="@style/Chip" />
+    <ImageView
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_marginLeft="8dp"
+        android:src="@drawable/ic_copy"
+        android:tint="@color/on_surface_disabled" />
 </LinearLayout>

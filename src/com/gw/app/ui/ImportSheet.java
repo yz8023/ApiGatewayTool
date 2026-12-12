@@ -113,7 +113,10 @@ public class ImportSheet {
                 final View g = LayoutInflater.from(a).inflate(R.layout.sheet_import_group, preview, false);
                 ((TextView) g.findViewById(R.id.tv_group_name)).setText(
                         h.name == null || h.name.isEmpty() ? "未命名" : h.name);
-                ((TextView) g.findViewById(R.id.chip_count)).setText(h.keys.size() + " keys");
+                TextView chipCount = g.findViewById(R.id.chip_count);
+                chipCount.setText(h.keys.size() + " 个密钥");
+                chipCount.setTextColor(U.PRIMARY);
+                chipCount.setBackgroundResource(R.drawable.bg_chip_primary);
 
                 final EditText urlEt = g.findViewById(R.id.ed_url);
                 final EditText nameEt = g.findViewById(R.id.ed_name);

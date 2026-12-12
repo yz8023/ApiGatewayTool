@@ -1,5 +1,17 @@
 # 更新日志
 
+## v2.2
+**界面全面改为 Material 3 规范**
+- TopAppBar + 分段控制器（密钥/模型）+ 筛选 Chip 行 + 分组列表 + Extended FAB + NavigationBar
+- 全部图标替换为 Google Material Icons 矢量图标（24 个，随源码附带），不再使用任何 emoji/装饰符号
+- 颜色、排版全部走 `colors.xml` / `styles.xml` 设计令牌（M3 深色基线）
+- 卡片、按钮、Chip、FAB、底部导航均带 Ripple
+- 新增「模型」视图；分组「全测」；排序切换（可用率/延迟/名称）；底部悬浮进度面板 + 停止
+
+**随源码发布**
+- Release 附带 `GatewayKeyManager-v2.2-source.zip`（完整工程，含 libs、测试、构建脚本）
+
+
 ## v2.1
 **修复**
 - 闪退：构建脚本把 okhttp/okio 只作为 `--classpath` 传给 d8，导致依赖没进 dex

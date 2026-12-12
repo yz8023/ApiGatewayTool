@@ -3,78 +3,70 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingLeft="18dp"
-    android:paddingRight="18dp"
-    android:paddingTop="6dp"
-    android:paddingBottom="14dp">
+    android:paddingLeft="20dp"
+    android:paddingRight="20dp"
+    android:paddingTop="4dp"
+    android:paddingBottom="12dp">
 
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="粘贴任意内容：settings.json / export 命令 / config.toml / providers JSON / 论坛帖子。会自动提取网关与全部密钥，并按网关分组。"
-        style="@style/T.Sub" />
+        android:text="粘贴任意内容，自动提取网关地址与全部密钥，并按地址归组。"
+        style="@style/Text.BodyMedium" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:layout_marginTop="10dp">
+        android:layout_marginTop="12dp">
 
         <TextView
             android:id="@+id/btn_read_clip"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:paddingLeft="12dp"
-            android:paddingRight="12dp"
-            android:gravity="center"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
             android:text="读剪贴板"
-            style="@style/Btn.Ghost" />
+            style="@style/Btn.Text" />
 
         <TextView
             android:id="@+id/btn_pick_file"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:layout_marginLeft="8dp"
-            android:paddingLeft="12dp"
-            android:paddingRight="12dp"
-            android:gravity="center"
-            android:text="选择文件"
-            style="@style/Btn.Ghost" />
-
-        <View
             android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:layout_marginLeft="6dp"
+            android:text="选择文件"
+            style="@style/Btn.Text" />
 
         <TextView
             android:id="@+id/tv_count"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            style="@style/T.Meta" />
+            android:layout_marginLeft="8dp"
+            style="@style/Text.Supporting" />
     </LinearLayout>
 
     <EditText
         android:id="@+id/ed_input"
         android:layout_width="match_parent"
-        android:layout_height="132dp"
-        android:layout_marginTop="8dp"
+        android:layout_height="120dp"
+        android:layout_marginTop="6dp"
         android:background="@drawable/bg_input"
         android:gravity="top|start"
-        android:hint="在这里粘贴内容…"
+        android:hint="在此粘贴 settings.json / export 命令 / config.toml / 帖子内容…"
         android:inputType="textMultiLine|textNoSuggestions"
         android:padding="12dp"
-        android:textColor="@color/text"
-        android:textColorHint="@color/text3"
+        android:textColor="@color/on_surface"
+        android:textColorHint="@color/on_surface_disabled"
         android:textSize="12sp" />
 
     <TextView
         android:id="@+id/btn_scan"
         android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:layout_marginTop="11dp"
+        android:layout_height="44dp"
+        android:layout_marginTop="12dp"
         android:text="识别并预览"
-        style="@style/Btn.Primary" />
+        style="@style/Btn.Filled" />
 
     <LinearLayout
         android:id="@+id/preview"

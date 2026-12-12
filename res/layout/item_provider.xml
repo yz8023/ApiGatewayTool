@@ -4,10 +4,9 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:layout_marginTop="10dp"
+    android:layout_marginTop="8dp"
     android:background="@drawable/bg_card">
 
-    <!-- 卡片头 -->
     <LinearLayout
         android:id="@+id/head"
         android:layout_width="match_parent"
@@ -15,97 +14,86 @@
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingLeft="14dp"
-        android:paddingRight="10dp"
-        android:paddingTop="13dp"
-        android:paddingBottom="13dp">
+        android:paddingRight="4dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
 
         <TextView
             android:id="@+id/tv_monogram"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="@drawable/bg_btn_primary"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/bg_monogram"
             android:gravity="center"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp"
+            android:textColor="@color/on_primary_container"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginLeft="11dp"
+            android:layout_marginLeft="12dp"
             android:orientation="vertical">
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/tv_name"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <TextView
-                    android:id="@+id/tv_name"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:maxWidth="160dp"
-                    android:maxLines="1"
-                    android:ellipsize="end"
-                    style="@style/T.CardTitle" />
-
-                <TextView
-                    android:id="@+id/chip_keys"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="7dp"
-                    style="@style/Chip" />
-
-                <TextView
-                    android:id="@+id/chip_models"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="5dp"
-                    android:textColor="@color/accent"
-                    android:background="@drawable/bg_chip_accent"
-                    style="@style/Chip" />
-            </LinearLayout>
+                android:maxLines="1"
+                android:ellipsize="end"
+                style="@style/Text.TitleMedium" />
 
             <TextView
                 android:id="@+id/tv_url"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="2dp"
                 android:maxLines="1"
                 android:ellipsize="middle"
-                style="@style/T.Meta" />
+                style="@style/Text.Supporting" />
         </LinearLayout>
 
         <TextView
-            android:id="@+id/btn_more"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:gravity="center"
-            android:text="⋮"
-            android:textColor="@color/text2"
-            android:textSize="19sp" />
+            android:id="@+id/tv_stat_ok"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="8dp"
+            style="@style/Text.Badge" />
 
         <TextView
-            android:id="@+id/tv_arrow"
-            android:layout_width="26dp"
-            android:layout_height="34dp"
-            android:gravity="center"
-            android:text="▸"
-            android:textColor="@color/text3"
-            android:textSize="13sp" />
+            android:id="@+id/tv_stat_total"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="2dp"
+            android:textColor="@color/on_surface_disabled"
+            style="@style/Text.Badge" />
+
+        <ImageView
+            android:id="@+id/btn_more"
+            style="@style/Btn.Icon"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginLeft="2dp"
+            android:src="@drawable/ic_more"
+            android:padding="9dp" />
+
+        <ImageView
+            android:id="@+id/btn_expand"
+            style="@style/Btn.Icon"
+            android:layout_width="36dp"
+            android:layout_height="40dp"
+            android:src="@drawable/ic_expand_more"
+            android:padding="9dp" />
     </LinearLayout>
 
-    <!-- 展开区 -->
     <LinearLayout
         android:id="@+id/body"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:visibility="gone"
-        android:paddingLeft="13dp"
-        android:paddingRight="13dp"
-        android:paddingBottom="14dp" />
+        android:paddingLeft="14dp"
+        android:paddingRight="14dp"
+        android:paddingBottom="12dp" />
 
 </LinearLayout>

@@ -54,8 +54,8 @@ public class ExportSheet {
         for (final Exporter.Fmt f : Exporter.formats()) {
             final View card = LayoutInflater.from(a).inflate(R.layout.sheet_format_item, formatsBox, false);
             ((TextView) card.findViewById(R.id.tv_title)).setText(f.title);
-            ((TextView) card.findViewById(R.id.tv_desc)).setText(f.desc);
-            ((TextView) card.findViewById(R.id.tv_lang)).setText(f.lang);
+            ((TextView) card.findViewById(R.id.tv_desc)).setText(f.desc + " · " + f.lang);
+
             card.setOnClickListener(v -> {
                 List<Model.Provider> ps = new ArrayList<>();
                 for (Model.Provider p : App.store.providers) if (selected.contains(p.id)) ps.add(p);

@@ -4,41 +4,28 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:gravity="center"
-    android:layout_marginTop="24dp"
-    android:paddingTop="34dp"
-    android:paddingBottom="34dp"
+    android:layout_marginTop="40dp"
     android:paddingLeft="24dp"
-    android:paddingRight="24dp"
-    android:background="@drawable/bg_card">
+    android:paddingRight="24dp">
+
+    <ImageView
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:src="@drawable/ic_key"
+        android:tint="@color/on_surface_disabled" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="🗂"
-        android:textSize="34sp" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:text="还没有任何网关"
-        android:textColor="@color/text"
-        android:textSize="15sp"
-        android:textStyle="bold" />
+        android:layout_marginTop="16dp"
+        android:text="还没有网关配置"
+        style="@style/Text.TitleMedium" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:gravity="center"
-        android:text="点上方「导入」粘贴任意内容自动识别\n支持 settings.json / env / config.toml / 帖子"
-        style="@style/T.Meta" />
-
-    <TextView
-        android:id="@+id/btn_add"
-        android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:layout_marginTop="18dp"
-        android:text="＋ 手动添加网关"
-        style="@style/Btn.Primary" />
+        android:text="点右下角「导入」，粘贴任意内容即可自动识别\n支持 settings.json / env / config.toml / 论坛帖子"
+        style="@style/Text.Supporting" />
 </LinearLayout>

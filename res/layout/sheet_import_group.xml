@@ -3,9 +3,9 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:layout_marginTop="9dp"
-    android:background="@drawable/bg_inset"
-    android:padding="12dp">
+    android:layout_marginTop="10dp"
+    android:background="@drawable/bg_surface1"
+    android:padding="14dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -20,44 +20,40 @@
             android:layout_weight="1"
             android:maxLines="1"
             android:ellipsize="end"
-            android:textColor="@color/text"
-            android:textSize="13.5sp"
-            android:textStyle="bold" />
+            style="@style/Text.TitleMedium" />
 
         <TextView
             android:id="@+id/chip_count"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="@color/accent"
-            android:background="@drawable/bg_chip_accent"
             style="@style/Chip" />
     </LinearLayout>
 
     <EditText
         android:id="@+id/ed_url"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:layout_marginTop="8dp"
+        android:layout_height="40dp"
+        android:layout_marginTop="10dp"
         android:background="@drawable/bg_input"
-        android:paddingLeft="10dp"
-        android:paddingRight="10dp"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
         android:singleLine="true"
         android:inputType="textUri"
-        android:textColor="@color/text2"
+        android:textColor="@color/on_surface_variant"
         android:textSize="11.5sp" />
 
     <EditText
         android:id="@+id/ed_name"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="40dp"
         android:layout_marginTop="6dp"
         android:background="@drawable/bg_input"
         android:hint="配置名称"
-        android:paddingLeft="10dp"
-        android:paddingRight="10dp"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
         android:singleLine="true"
-        android:textColor="@color/text"
-        android:textColorHint="@color/text3"
+        android:textColor="@color/on_surface"
+        android:textColorHint="@color/on_surface_disabled"
         android:textSize="12sp" />
 
     <LinearLayout
@@ -65,13 +61,13 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:layout_marginTop="4dp" />
+        android:layout_marginTop="6dp" />
 
     <TextView
         android:id="@+id/btn_import_one"
         android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:layout_marginTop="8dp"
+        android:layout_height="42dp"
+        android:layout_marginTop="10dp"
         android:text="导入这个"
-        style="@style/Btn.Primary" />
+        style="@style/Btn.Filled" />
 </LinearLayout>

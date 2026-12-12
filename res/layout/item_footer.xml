@@ -3,42 +3,15 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:layout_marginTop="14dp">
+    android:layout_marginTop="16dp"
+    android:layout_marginBottom="12dp">
 
     <TextView
         android:id="@+id/btn_add_provider"
         android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:text="＋ 新增网关"
-        style="@style/Btn" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center"
-        android:layout_marginTop="12dp">
-
-        <TextView
-            android:id="@+id/btn_backup"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:paddingLeft="14dp"
-            android:paddingRight="14dp"
-            android:gravity="center"
-            android:text="备份导出"
-            style="@style/Btn.Ghost" />
-
-        <TextView
-            android:id="@+id/btn_clear"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_marginLeft="8dp"
-            android:paddingLeft="14dp"
-            android:paddingRight="14dp"
-            android:gravity="center"
-            android:text="清空全部"
-            android:textColor="@color/bad"
-            style="@style/Btn.Ghost" />
-    </LinearLayout>
+        android:layout_height="44dp"
+        android:text="新增网关"
+        android:drawableLeft="@drawable/ic_add"
+        android:drawablePadding="6dp"
+        style="@style/Btn.Text" />
 </LinearLayout>

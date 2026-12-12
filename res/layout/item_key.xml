@@ -5,17 +5,17 @@
     android:orientation="horizontal"
     android:gravity="center_vertical"
     android:layout_marginTop="6dp"
-    android:background="@drawable/bg_inset"
-    android:paddingLeft="10dp"
-    android:paddingRight="4dp"
-    android:paddingTop="9dp"
-    android:paddingBottom="9dp">
+    android:background="@drawable/bg_key_row"
+    android:paddingLeft="12dp"
+    android:paddingRight="2dp"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp">
 
     <View
         android:id="@+id/dot"
-        android:layout_width="7dp"
-        android:layout_height="7dp"
-        android:layout_marginRight="9dp"
+        android:layout_width="8dp"
+        android:layout_height="8dp"
+        android:layout_marginRight="10dp"
         android:background="@drawable/bg_dot" />
 
     <LinearLayout
@@ -36,49 +36,56 @@
                 android:layout_height="wrap_content"
                 android:maxLines="1"
                 android:ellipsize="middle"
-                style="@style/T.Mono" />
-
-            <TextView
-                android:id="@+id/chip_status"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginLeft="7dp"
-                style="@style/Chip" />
+                style="@style/Text.Mono" />
 
             <TextView
                 android:id="@+id/tv_latency"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="6dp"
-                style="@style/T.Meta" />
+                android:layout_marginLeft="8dp"
+                style="@style/Text.Supporting" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/tv_msg"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:visibility="gone"
-            style="@style/T.Meta" />
+            android:layout_marginTop="3dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/chip_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                style="@style/Chip" />
+
+            <TextView
+                android:id="@+id/tv_msg"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginLeft="8dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                style="@style/Text.Supporting" />
+        </LinearLayout>
     </LinearLayout>
 
-    <TextView
+    <ImageView
         android:id="@+id/btn_copy"
-        android:layout_width="34dp"
-        android:layout_height="34dp"
-        android:gravity="center"
-        android:text="⧉"
-        android:textColor="@color/text2"
-        android:textSize="15sp" />
+        style="@style/Btn.Icon"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:src="@drawable/ic_copy"
+        android:padding="10dp"
+        android:tint="@color/on_surface_variant" />
 
-    <TextView
+    <ImageView
         android:id="@+id/btn_probe"
-        android:layout_width="32dp"
-        android:layout_height="34dp"
-        android:gravity="center"
-        android:text="⚡"
-        android:textColor="@color/ok"
-        android:textSize="14sp" />
+        style="@style/Btn.Icon"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:src="@drawable/ic_bolt"
+        android:padding="10dp"
+        android:tint="@color/success" />
 </LinearLayout>

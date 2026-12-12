@@ -20,21 +20,22 @@ import android.widget.Toast;
 public class U {
 
     /* 配色：深色 + 蓝紫渐变 */
-    public static final int BG = 0xFF070A11;
-    public static final int CARD = 0xFF111726;
-    public static final int CARD2 = 0xFF0C121D;
-    public static final int STROKE = 0xFF1E2942;
-    public static final int TEXT = 0xFFF2F6FD;
-    public static final int TEXT2 = 0xFF8FA1BF;
-    public static final int TEXT3 = 0xFF5C6E8C;
-    public static final int ACCENT = 0xFF4F7DFF;
-    public static final int ACCENT2 = 0xFF8B5CF6;
-    public static final int OK = 0xFF34D399;
-    public static final int WARN = 0xFFFBBF24;
-    public static final int BAD = 0xFFF87171;
-    public static final int OK_BG = 0xFF122A22;
-    public static final int WARN_BG = 0xFF2A2312;
-    public static final int BAD_BG = 0xFF2A1518;
+    public static final int BG = 0xFF0F1216;
+    public static final int CARD = 0xFF161A20;
+    public static final int CARD2 = 0xFF1B2027;
+    public static final int STROKE = 0xFF2C333D;
+    public static final int TEXT = 0xFFE6EAF0;
+    public static final int TEXT2 = 0xFFA8B3C1;
+    public static final int TEXT3 = 0xFF6C7684;
+    public static final int PRIMARY = 0xFF9FC2FF;
+    public static final int ACCENT = 0xFF9FC2FF;
+    public static final int ACCENT2 = 0xFF1D3A66;
+    public static final int OK = 0xFF7FD8A8;
+    public static final int WARN = 0xFFF3C56B;
+    public static final int BAD = 0xFFFFB4AB;
+    public static final int OK_BG = 0xFF15372A;
+    public static final int WARN_BG = 0xFF332A14;
+    public static final int BAD_BG = 0xFF3D1F1E;
 
     public static int dp(Context c, float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics());
@@ -184,8 +185,8 @@ public class U {
             case com.gw.app.Model.Key.ST_OK: return OK_BG;
             case com.gw.app.Model.Key.ST_WARN: return WARN_BG;
             case com.gw.app.Model.Key.ST_BAD: return BAD_BG;
-            case com.gw.app.Model.Key.ST_RUNNING: return 0xFF152744;
-            default: return 0xFF1B2437;
+            case com.gw.app.Model.Key.ST_RUNNING: return 0xFF1D3A66;
+            default: return 0xFF232932;
         }
     }
 

@@ -3,80 +3,102 @@
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
-        <item name="android:navigationBarColor">@color/bg</item>
-        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:navigationBarColor">@color/surface</item>
+        <item name="android:colorAccent">@color/primary</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:textColorPrimary">@color/on_surface</item>
+        <item name="android:textColorSecondary">@color/on_surface_variant</item>
         <item name="android:windowAnimationStyle">@android:style/Animation.Activity</item>
-        <item name="android:fontFamily">sans</item>
     </style>
 
-    <!-- 文本 -->
-    <style name="T.Title" parent="">
-        <item name="android:textColor">@color/text</item>
-        <item name="android:textSize">21sp</item>
+    <!-- Material 3 排版刻度 -->
+    <style name="Text.Display" parent="">
+        <item name="android:textColor">@color/on_surface</item>
+        <item name="android:textSize">22sp</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.01</item>
         <item name="android:includeFontPadding">false</item>
     </style>
-    <style name="T.Sub" parent="">
-        <item name="android:textColor">@color/text2</item>
-        <item name="android:textSize">12sp</item>
+    <style name="Text.TitleLarge" parent="">
+        <item name="android:textColor">@color/on_surface</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:textStyle">bold</item>
         <item name="android:includeFontPadding">false</item>
     </style>
-    <style name="T.CardTitle" parent="">
-        <item name="android:textColor">@color/text</item>
+    <style name="Text.TitleMedium" parent="">
+        <item name="android:textColor">@color/on_surface</item>
         <item name="android:textSize">15sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:includeFontPadding">false</item>
     </style>
-    <style name="T.Meta" parent="">
-        <item name="android:textColor">@color/text3</item>
+    <style name="Text.BodyMedium" parent="">
+        <item name="android:textColor">@color/on_surface_variant</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:lineSpacingExtra">2dp</item>
+    </style>
+    <style name="Text.LabelSmall" parent="">
+        <item name="android:textColor">@color/on_surface_variant</item>
         <item name="android:textSize">11sp</item>
         <item name="android:includeFontPadding">false</item>
     </style>
-    <style name="T.Mono" parent="">
-        <item name="android:textColor">@color/text</item>
+    <style name="Text.Supporting" parent="Text.LabelSmall">
+        <item name="android:textColor">@color/on_surface_disabled</item>
+        <item name="android:textSize">11sp</item>
+    </style>
+    <style name="Text.Mono" parent="">
+        <item name="android:textColor">@color/on_surface</item>
         <item name="android:textSize">12.5sp</item>
         <item name="android:fontFamily">monospace</item>
         <item name="android:includeFontPadding">false</item>
     </style>
 
-    <!-- 胶囊 -->
-    <style name="Chip" parent="">
-        <item name="android:textSize">10.5sp</item>
+    <!-- 徽标：不加胶囊背景，纯色小字（M3 的 assistive text 风格） -->
+    <style name="Text.Badge" parent="">
+        <item name="android:textSize">11sp</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:gravity">center</item>
-        <item name="android:paddingLeft">8dp</item>
-        <item name="android:paddingRight">8dp</item>
-        <item name="android:paddingTop">3dp</item>
-        <item name="android:paddingBottom">3dp</item>
         <item name="android:includeFontPadding">false</item>
-        <item name="android:background">@drawable/bg_chip</item>
         <item name="android:maxLines">1</item>
     </style>
 
-    <!-- 按钮 -->
-    <style name="Btn" parent="">
+    <!-- 中心对齐的容器徽标 -->
+    <style name="Chip" parent="">
+        <item name="android:textSize">11sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingLeft">9dp</item>
+        <item name="android:paddingRight">9dp</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">2dp</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:background">@drawable/bg_chip_neutral</item>
+        <item name="android:maxLines">1</item>
+    </style>
+
+    <!-- 文本按钮 / 填充按钮 / 图标按钮 -->
+    <style name="Btn.Text" parent="">
         <item name="android:textSize">13.5sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:gravity">center</item>
-        <item name="android:minHeight">46dp</item>
-        <item name="android:paddingLeft">14dp</item>
-        <item name="android:paddingRight">14dp</item>
-        <item name="android:background">@drawable/bg_btn2</item>
-        <item name="android:textColor">@color/text</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:paddingLeft">16dp</item>
+        <item name="android:paddingRight">16dp</item>
+        <item name="android:textColor">@color/primary</item>
+        <item name="android:background">@drawable/bg_ripple_round</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
-    <style name="Btn.Primary" parent="Btn">
-        <item name="android:background">@drawable/bg_btn_primary</item>
-        <item name="android:textColor">#FFFFFF</item>
+    <style name="Btn.Filled" parent="Btn.Text">
+        <item name="android:minHeight">44dp</item>
+        <item name="android:textColor">#FF0B1526</item>
+        <item name="android:background">@drawable/bg_filled</item>
     </style>
-    <style name="Btn.Ghost" parent="Btn">
-        <item name="android:minHeight">36dp</item>
-        <item name="android:textSize">12sp</item>
-        <item name="android:textColor">@color/text2</item>
-        <item name="android:background">@drawable/bg_ghost</item>
+    <style name="Btn.Icon" parent="">
+        <item name="android:minWidth">44dp</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:background">@drawable/bg_ripple_circle</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:padding">10dp</item>
     </style>
 </resources>
