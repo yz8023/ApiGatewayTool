@@ -84,6 +84,19 @@ public class CoreTests {
         eq("json url norm", r6.urls.get(1), "https://b.com/v1");
         eq("name kept", r6.hits.get(0).name, "A");
 
+        System.out.println("== 同一地址自动归类 ==");
+        String s7 = "https://sub.omniai.cc/v1   密钥A：sk-111111111111111111111111111111\n"
+                + "https://sub.omniai.cc/chat/completions  密钥B：sk-222222222222222222222222222222\n"
+                + "HTTPS://SUB.OMNIAI.CC:443/v1/  密钥C：sk-333333333333333333333333333333\n"
+                + "https://other.omniai.cc/v1  密钥D：sk-444444444444444444444444444444\n";
+        SmartParser.Result r7 = SmartParser.parse(s7);
+        System.out.println("  urls=" + r7.urls);
+        for (SmartParser.Hit h : r7.hits) System.out.println("   " + h.url + " -> " + h.keys.size() + " keys");
+        ok("同地址合并成一组", r7.hits.size() == 2, "hits=" + r7.hits.size());
+        int merged = 0;
+        for (SmartParser.Hit h : r7.hits) if (h.url.contains("sub.omniai")) merged = h.keys.size();
+        eq("合并组内 3 把密钥", merged, 3);
+
         System.out.println("== Exporter ==");
         Model.Store st = new Model.Store();
         Model.Provider p = new Model.Provider("p1", "keyruo", "https://api.keyruo.com/v1");

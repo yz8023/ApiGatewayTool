@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingLeft="18dp"
+    android:paddingRight="18dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="14dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="粘贴任意内容：settings.json / export 命令 / config.toml / providers JSON / 论坛帖子。会自动提取网关与全部密钥，并按网关分组。"
+        style="@style/T.Sub" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginTop="10dp">
+
+        <TextView
+            android:id="@+id/btn_read_clip"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:gravity="center"
+            android:text="读剪贴板"
+            style="@style/Btn.Ghost" />
+
+        <TextView
+            android:id="@+id/btn_pick_file"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginLeft="8dp"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:gravity="center"
+            android:text="选择文件"
+            style="@style/Btn.Ghost" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/tv_count"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            style="@style/T.Meta" />
+    </LinearLayout>
+
+    <EditText
+        android:id="@+id/ed_input"
+        android:layout_width="match_parent"
+        android:layout_height="132dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_input"
+        android:gravity="top|start"
+        android:hint="在这里粘贴内容…"
+        android:inputType="textMultiLine|textNoSuggestions"
+        android:padding="12dp"
+        android:textColor="@color/text"
+        android:textColorHint="@color/text3"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/btn_scan"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginTop="11dp"
+        android:text="识别并预览"
+        style="@style/Btn.Primary" />
+
+    <LinearLayout
+        android:id="@+id/preview"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:layout_marginTop="10dp" />
+</LinearLayout>

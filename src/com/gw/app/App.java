@@ -25,6 +25,9 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         inst = this;
+        Crash.install(this);
+        // 主线程未捕获异常：记录后仍然走系统默认流程（保证可诊断）
+        final Thread.UncaughtExceptionHandler sys = Thread.getDefaultUncaughtExceptionHandler();
         dataFile = new File(getFilesDir(), "store.json");
         load();
         // 自动定期保存

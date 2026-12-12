@@ -1,124 +1,133 @@
-# 网关密钥管家 v2.0（Android）
+# 网关密钥管家 v2.1（Android）
 
-把你原来那个网页版「AI 模型可用性测试」做成了**原生安卓 App**：更快的并发探测、原生文件导入导出、
-自动识别任意文本里的网关地址和密钥、8 种格式一键复制到其它 app。
+批量检测 / 管理 AI 网关（中转站）的 API 密钥：粘贴任意文本自动识别网关与密钥、按地址自动归组、
+一键并发探活、9 种格式一键导出到其它 app。
 
-* 安装包：`GatewayKeyManager-v2.0.apk`（105 KB，深色主题，Android 7.0+，已签名，可直接安装）
-* 源码：`ApiGatewayTool/`（纯 Java + 原生 View，无 Gradle，3 秒出包）
+* 安装包：**`GatewayKeyManager-v2.1.apk`**（275 KB，Android 7.0+，已签名，含 OkHttp）
+* Release：<https://github.com/yz8023/ApiGatewayTool/releases/latest>
+* 源码：`src/`，纯 Java + XML 布局，无 Gradle，**6 秒命令行出包**
 
 ---
 
-## 相比网页版做了什么
+## v2.1 修了什么（重要）
 
-| 项目 | 网页版 (index.html) | 本 App v2.0 |
+### 1. 闪退根因：okhttp 没被打进 APK
+
+崩溃日志 `NoClassDefFoundError: okhttp3/MediaType` 是**构建脚本的 bug**，不是代码问题：
+
+```bash
+# 旧：依赖只作为 --classpath（编译期可见），从未进入 dex
+d8 --lib android.jar --classpath okhttp.jar  app.classes...
+# 新：依赖作为「程序输入」传给 d8，并加构建后自检
+d8 --lib android.jar app.classes... okhttp.jar okio.jar
+strings classes.dex | grep -qx 'Lokhttp3/OkHttpClient;'   # 没有就直接构建失败
+```
+
+APK 从 105 KB → 275 KB 就是证据（多出来的正是 okhttp 70 个类 + okio 46 个类）。
+**任何第一次点「检测」就闪退的问题，这一版彻底修掉。**
+
+### 2. 界面完全重做
+
+| 之前 | 现在 |
+|---|---|
+| 全部用代码拼 View，层级混乱，留白随意 | **XML 布局 + drawable 资源**（渐变色头图、卡片描边、胶囊、按钮按下态） |
+| 只有一张长列表 | 品牌头 / 主操作 / 一键检测卡 / **状态筛选条** / 分组列表 / 底部操作区分层 |
+| 颜色写死在 Java 里，样式不一致 | `colors.xml` + `styles.xml` 统一设计令牌（深色 #070A11 + 蓝紫渐变） |
+| 没有筛选、没有分组 | 全部 / 可用 / 受限 / 不可用 / 未检测 五个筛选；按域名自动分组 |
+| 密钥永远打码 | 「👁 显示密钥」一键明暗切换 |
+| 展开后没有快捷操作 | 每网关内置 测全部密钥 / 复制全部 / 拉取模型 / 测速全部 / 复制可用 / 清理失效 |
+
+### 3. 同一地址自动归类
+
+* 识别阶段：`https://sub.omniai.cc/v1`、`https://sub.omniai.cc/chat/completions`、
+  `HTTPS://SUB.OMNIAI.CC:443/v1/` → **合并成 1 个网关，3 把密钥归一组**（新增测试已覆盖）
+* 导入阶段：导入时如果 host 已存在，**直接追加密钥**，不会再建重复网关
+* 列表阶段：``hostGroup`` 相同即同组，多组时有分组标题
+
+### 4. 效率优化
+
+| 项目 | 之前 | 现在 |
 |---|---|---|
-| 运行环境 | 浏览器，标签页切走就被限制 | 原生 App，后台也能跑 |
-| 网络 | `fetch`，同域名并发受限、连接不复用 | OkHttp + 连接池 + HTTP/2 多路复用，**一次 TCP 握手跑完全部请求** |
-| 并发 | 固定 8 | 1~32 可调，信号量精确控制，边测边刷新 UI（限流 6 次/秒，不卡） |
-| 协议 | 只认 `chat/completions`，Responses-only 网关（如 omniai）永远失败 | **自动切换** `chat/completions` → `responses` → `anthropic messages`，探测成功后记住 |
-| 失败判定 | 只看 HTTP 码 | 区分 认证失败 / 限流 / 额度 / 模型下架 / Cloudflare 拦截 / 协议不符 / DNS / TLS / 超时 |
-| 导入 | 只能粘贴文本 | 粘贴 / **一键读剪贴板** / **选本地文件** / **从别的 app 分享进来** |
-| 识别 | 单网关 + 平铺密钥 | 多网关自动分组配对、schema/图片/仓库等噪声链接自动剔除、`OPENAI_API_KEY` 这类字段也能识别 |
-| 导出 | 只有一种 JSON，写死到剪贴板 | **8 种格式**，点一下复制，或存成文件 |
-| 数据 | localStorage（清缓存就没了） | 应用私有 JSON + 原子写入 + 4 秒自动保存，可整库备份/还原 |
-| 测速 | 只能测全部 | 单密钥重测、单网关测速、全部测速、手动补模型、一键清理不可用模型 |
+| 连接复用 | 每个请求 `newBuilder().build()` 一个新 client → **连接池全废** | 共享 1 个 client，单请求超时用 `call.timeout()`，连接/HTTP2 真复用 |
+| 增量检测 | 每次全量重测 | 长按「开始」只测未检测 / 失效 / 超 6 小时的密钥 |
+| 界面刷新 | 每个结果全量重建列表 | 200ms 节流合并刷新 |
+| 识别大文本 | `indexOf` 风暴（O(n·m)） | 单次扫描 + 位置索引 |
+| 稳定性 | 界面异常 = 闪退 | `render()` 兜底 + 全局崩溃捕获，**日志可在设置里一键复制** |
 
-## 效率对比（同一批密钥 / 同一网络）
+---
 
-* 网页版：每 8 个并发一轮，每个请求独立建连，20 个密钥 × 30 个模型 ≈ 数分钟，且页面会卡。
-* App：48 线程池 + 32 连接复用，默认并发 8（可调到 32）：
-  * 20 个密钥探活：**瞬时完成**（实测 4 个网关 / 混合超时场景 < 2 秒）
-  * 单网关模型测速（30 个模型）：取决于上游，并发 8 时约 30~60 秒，并发 32 时约 10~20 秒
-* 协议自动适配避免了"整组密钥全红"的假失败（这是网页版最大的坑）。
+## 功能
 
-## 功能清单
+**导入**（三入口，全部自动识别）
+- `＋导入` 自动读剪贴板，粘贴即识别
+- 长按 `导入` / 导入面板「选择文件」→ 手机文件（json/txt/toml/md/sh）
+- 其它 app 里选中文本 → 分享到本 app
 
-**导入（三入口，全部自动识别）**
-- 点 `＋导入`：自动读取剪贴板，粘贴即用；点 `识别并预览` 可看到分组结果、逐条勾选
-- 长按 `导入` 或导入面板里的 `选择文件`：从手机存储选 `.json/.txt/.toml/.md`
-- 在微信/浏览器/记事本里选中文本 → 分享到「网关密钥管家」
-
-自动识别的内容：
-```
-{ "env": { "ANTHROPIC_BASE_URL": "https://api.keyruo.com",
-           "ANTHROPIC_AUTH_TOKEN": "sk-..." } }      → 1 网关 + 1 密钥
-
-export ANTHROPIC_BASE_URL="https://sub.omniai.cc/v1"  → 自动成组
-export ANTHROPIC_AUTH_TOKEN="sk-..."
-
-[model_providers.OpenAI]                              → 识别 base_url 与模型
-base_url = "https://sub.omniai.cc/v1"
-
-网关1：https://a.com/v1  密钥：sk-aaa... sk-bbb...    → 按上下文就近配对
-网关2：https://b.com/v1  密钥：sk-ccc...
-```
-识别键支持：`sk-`、`sk-proj-`、`nvapi-`、`gsk_`、`hf_`、`fk-`、`r8_`、`AIza`、`xai-`、`Bearer xxx`、
-`密钥：xxx`、`key=xxx`、JSON 字段（含 `OPENAI_API_KEY`），以及没有前缀的长随机串兜底。
-网址会自动规范化：去掉 `/chat/completions`、`/models` 等后缀，补 `/v1`，剔除 schema / 图片 / 仓库链接。
+能认：Claude Code `settings.json`、`export ANTHROPIC_BASE_URL/…`、Codex `config.toml`、
+`providers` JSON 数组、论坛帖子、裸域名；密钥前缀 `sk- / sk-proj- / nvapi- / gsk_ / hf_ / fk- / r8_ / AIza / xai-`，
+`Bearer xxx`、`密钥：xxx`、`key=xxx`、JSON 字段（含 `OPENAI_API_KEY`）与无前缀长随机串兜底；
+schema / 图片 / 仓库等噪声链接自动剔除。
 
 **检测**
-- `一键全部检测`：所有网关所有密钥并发探活，进度条 + 实时结果，随时点「停止」
-- 每个密钥：⚡ 单独重测、⧉ 一键复制、点密钥值弹菜单（编辑/删除）
-- 状态三色：**可用**（绿）/ **受限**（黄：限流、额度、协议不符）/ **不可用**（红），附延迟与原因
-- 网关 ⋮ 菜单：改协议（自动/chat/responses/anthropic）、拉模型、测全组、导出、删除
+- `一键全部检测`：全部网关全部密钥并发探活（1~32 并发可调），进度条实时刷新，可随时停止
+- 单密钥 ⚡ 重测、⧉ 复制、点击密钥值弹出菜单（复制/编辑/删除）
+- 状态：绿=可用、黄=受限（429/额度/协议不符/Cloudflare）、红=失效，附延迟与原因
+- **三协议自动适配**：`chat/completions → responses → anthropic messages`，记住可用的那个
+  （`sub.omniai.cc` 这类只开 Responses API 的网关不会再被判死）
 
 **模型**
-- 拉取列表（自动挑最健康的那把 key 去拉）
-- `⚡ 测速全部模型`：结果带延迟与颜色，长按看详情（HTTP 码、失败原因）
-- `复制可用模型`、`＋ 模型` 手动补、`清理不可用` 一键删掉测出来的死模型
+- 拉取列表（自动挑最健康的那把 key）
+- 测速全部 + 延迟 + 长按看详情（HTTP 码 / 失败原因）
+- 复制可用模型、手动补模型、清理失效模型
 
-**导出（点一下即复制；也可存成文件）**
-1. 通用 JSON 数组（`key + base_url`，可再导回本 App / 各种中转站脚本）
-2. `export` 环境变量（Claude Code、Python、Node、shell）
-3. Claude Code `settings.json`
-4. Codex `config.toml`（`model_providers` 段，含 `wire_api = "responses"`）
-5. CC-Switch / 网关 `providers` 数组
-6. CSV 表格
-7. 纯文本 `url----key`（一行一个，方便再导回来）
-8. Markdown 清单 · 可用模型清单
+**导出**（点一下即复制，或存成文件 / 分享）
+通用 JSON · env 变量 · Claude Code settings.json · Codex config.toml · providers 数组 · CSV ·
+`url----key` · Markdown · 可用模型清单；可勾选「只导出可用密钥」。
 
-导出时可勾选「只导出可用密钥」，可只导某几个网关。
-
-**设置**：并发数（1~32 滑块）、超时秒数、是否用 `/models` 快速探活、导入后是否自动检测。
+**其它**
+并发/超时设置、导入后自动检测开关、整库备份、诊断日志一键复制。
 
 ## 安装
 
-1. 把 `GatewayKeyManager-v2.0.apk` 传到手机（微信文件传输 / 数据线 / 网盘都行）
-2. 点击安装，允许「安装未知来源应用」
-3. 打开 → 点 `＋导入`，直接从剪贴板粘贴（首次会提示读取剪贴板）
+1. 下载 `GatewayKeyManager-v2.1.apk` 传到手机
+2. 点击安装（允许「安装未知来源应用」）
+3. 打开 → `＋导入` → 粘贴内容 → `识别并预览` → 逐组「导入这个」
 
-> 已用 debug 证书签名；如需上架或长期更新，把 `tools/build.sh` 里的 keystore 换成你自己的即可。
+> 用 debug keystore 签名，可长期覆盖安装；上架前替换 `tools/build.sh` 里的 keystore 即可。
 
-## 自己改 / 重新打包
+## 自己构建
 
 ```bash
-export ANDROID_HOME=/path/to/android-sdk     # 需 build-tools + platform
-bash ApiGatewayTool/tests/run-tests.sh       # 逻辑测试，~1 秒，38 项
-bash ApiGatewayTool/tools/build.sh           # 出包，~6 秒
-# 产物：ApiGatewayTool/build/GatewayKeyManager.apk
+export ANDROID_HOME=/path/to/android-sdk      # build-tools + platform 34
+bash tests/run-tests.sh                       # 逻辑测试 40 项，~1 秒
+bash tools/build.sh                           # 出包 ~6 秒，含依赖打包自检
+# 产物 build/GatewayKeyManager.apk
 ```
-
-代码结构：
 
 ```
 src/com/gw/app/
-  Model.java        数据结构 + JSON 序列化（Provider / Key / Ping / Settings / Store）
-  SmartParser.java  智能识别：URL 规范化/名称推导/密钥提取/多网关配对/JSON 解析
-  Net.java          OkHttp 网络层：探活、模型列表、三协议自动适配的模型测速
-  Engine.java       并发引擎：线程池 + 信号量 + 可取消 + 主线程回调
-  Exporter.java     8 种导出格式
-  App.java          全局状态 + 原子持久化
-  MainActivity.java 单页 UI（纯代码构建视图，零 XML 布局）
-  ui/               配色/字体/按钮/对话框/导入面板/导出面板/分享
-tests/              不需要模拟器的逻辑测试
+  Model.java        数据结构 + JSON 持久化（含 hostGroup / apiMode）
+  SmartParser.java  识别：URL 规范化、同源合并、密钥提取、多网关配对、JSON
+  Net.java          OkHttp 探活 / 模型列表 / 三协议适配测速
+  Engine.java       并发引擎（线程池 + 信号量 + 可取消）
+  Exporter.java     9 种导出格式
+  Crash.java        崩溃捕获 + 诊断日志
+  MainActivity.java XML 布局驱动的单页 UI
+  ui/               DialogX / ImportSheet / ExportSheet / ShareKit / U
+res/layout|drawable|values   布局、矢量背景、设计令牌
+tests/              纯逻辑测试（不需要设备）
 tools/build.sh      aapt2 → javac → d8 → zip → zipalign → apksigner
 ```
 
 ## 已验证
 
-* 逻辑测试 38 项全过（URL 规范化、剪贴板文本识别、多网关分组、JSON 导入、8 种导出、存储往返）
-* 真实网关实测：
-  * `api.keyruo.com` → 可用，模型 `gpt-6.1-sol` 走 chat/completions 正常
-  * `sub.omniai.cc` → `/models` 正常，但只支持 **Responses API**；App 自动切换协议后测速通过
-  * 无效 key → 正确判定「认证失败 401」；错误域名 → 「域名解析失败」
-* APK：`aapt2 badging` 正常、`apksigner verify` 通过、`dexdump` 可解析
+* 逻辑测试 **40 项全过**（新增：同一地址自动归类的 3 种写法合并）
+* 构建期依赖自检：dex 内 okhttp 70 类 / okio 46 类，缺失即失败
+* 真实网关实测：`api.keyruo.com` 可用（chat）；`sub.omniai.cc` 自动切 Responses 后测速通过；
+  无效 key → 401；坏域名 → DNS 失败；正确区分 Cloudflare 拦截与鉴权失败
+* 资源引用静态校验：60 个 `R.id` / 11 个布局 / 全部 drawable 均可解析（缺失即编译失败）
+* APK：`apksigner verify` 通过、`zipalign` 通过
+
+> 说明：本环境只有 1 GB 内存且无 KVM，无法跑模拟器 / Robolectric 沙箱，
+> 因此 UI 用「资源完整性静态校验 + render() 兜底 + 崩溃日志一键导出」三件套来保证可诊断性。
+> 如果真机上仍有异常，打开 App → 设置 → 「崩溃 / 诊断日志」→ 复制发我，我照着改。

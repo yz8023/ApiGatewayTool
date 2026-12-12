@@ -34,9 +34,9 @@ public class Net {
                     .dispatcher(d)
                     .connectionPool(new ConnectionPool(32, 5, TimeUnit.MINUTES))
                     .retryOnConnectionFailure(true)
-                    .connectTimeout(8, TimeUnit.SECONDS)
-                    .readTimeout(20, TimeUnit.SECONDS)
-                    .writeTimeout(20, TimeUnit.SECONDS)
+                    .connectTimeout(10, TimeUnit.SECONDS)
+                    .readTimeout(60, TimeUnit.SECONDS)
+                    .writeTimeout(30, TimeUnit.SECONDS)
                     .followRedirects(true)
                     .build();
         }
@@ -50,14 +50,14 @@ public class Net {
         } catch (Exception ignored) {}
     }
 
+    /**
+     * 复用同一个 client（共享连接池 / 连接复用），单次超时用 call.timeout() 控制。
+     * 之前每个请求都 newBuilder().build() 一次，白白丢掉连接复用、还增加 GC 压力。
+     */
     private static Call newCall(Request req, int timeoutSec) {
-        OkHttpClient c = client().newBuilder()
-                .connectTimeout(Math.min(10, timeoutSec + 2), TimeUnit.SECONDS)
-                .readTimeout(timeoutSec, TimeUnit.SECONDS)
-                .writeTimeout(timeoutSec, TimeUnit.SECONDS)
-                .callTimeout(timeoutSec + 3, TimeUnit.SECONDS)
-                .build();
-        return c.newCall(req);
+        Call call = client().newCall(req);
+        call.timeout().timeout((timeoutSec + 3) * 1000L, TimeUnit.MILLISECONDS);
+        return call;
     }
 
     private static Request.Builder base(String url, String key, String ua) {

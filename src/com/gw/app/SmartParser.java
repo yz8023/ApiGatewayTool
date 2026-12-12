@@ -27,7 +27,7 @@ public class SmartParser {
     public static class Result {
         public final List<String> urls = new ArrayList<>();
         public final List<String> keys = new ArrayList<>();
-        public final List<Hit> hits = new ArrayList<>();     // url -> keys 配对
+        public List<Hit> hits = new ArrayList<>();     // url -> keys 配对
         public final List<String> orphanKeys = new ArrayList<>(); // 无归属的 key
         public String suggestedName = "api";
         public String note = "";
@@ -245,6 +245,36 @@ public class SmartParser {
         return new ArrayList<>(urls);
     }
 
+    /** 归一 key：没有 schema、去端口、去尾斜杠、小写 —— 用于判断「同一地址」 */
+    public static String sameHostKey(String url) {
+        if (url == null || url.isEmpty()) return "";
+        String u = url.trim().toLowerCase(Locale.ROOT).replaceFirst("^https?://", "");
+        int slash = u.indexOf('/');
+        String host = slash < 0 ? u : u.substring(0, slash);
+        int colon = host.indexOf(':');
+        if (colon > 0) host = host.substring(0, colon);
+        String path = slash < 0 ? "" : u.substring(slash).replaceAll("/+$", "");
+        path = path.replaceAll("(?i)/(v1|api|openai|compatible)(/.*)?$", "/$2");
+        if (path.equals("/") || path.equals("/{}")) path = "";
+        return host + path;
+    }
+
+    /** 把识别结果里指向同一网关的条目合并成一个（同一地址自动归类） */
+    public static List<Hit> mergeSameHost(List<Hit> hits) {
+        LinkedHashMap<String, Hit> byKey = new LinkedHashMap<>();
+        for (Hit h : hits) {
+            String key = sameHostKey(h.url);
+            Hit exist = key.isEmpty() ? null : byKey.get(key);
+            if (exist == null) {
+                byKey.put(key.isEmpty() ? h.url : key, h);
+            } else {
+                for (String k : h.keys) if (!exist.keys.contains(k)) exist.keys.add(k);
+                if ((exist.name == null || exist.name.isEmpty()) && h.name != null) exist.name = h.name;
+            }
+        }
+        return new ArrayList<>(byKey.values());
+    }
+
     /* ---------------- 主入口 ---------------- */
 
     public static Result parse(String raw) {
@@ -283,6 +313,7 @@ public class SmartParser {
         } else {
             r.orphanKeys.addAll(r.keys);
         }
+        r.hits = mergeSameHost(r.hits);
         finish(r);
         return r;
     }
@@ -306,7 +337,7 @@ public class SmartParser {
         }
     }
 
-    /** 多 URL 场景：按 key 在文本中的位置就近归属 */
+    /** 多 URL 场景：按 key 在文本中的位置就近归属（单次扫描，避免 O(n·m) 的 indexOf 风暴） */
     private static void pairByProximity(String text, Result r) {
         List<Hit> hits = new ArrayList<>();
         for (String u : r.urls) {
@@ -315,15 +346,26 @@ public class SmartParser {
             h.name = deriveName(u);
             hits.add(h);
         }
-        // 记录每个 url 在文本里的所有出现位置（host 或完整地址）
+        // 一次扫描，记录每个网关 host 出现的所有位置
         Map<String, List<Integer>> pos = new LinkedHashMap<>();
+        for (String u : r.urls) { pos.put(u, new ArrayList<>()); pos.put("$full$" + u, new ArrayList<>()); }
+        if (!r.urls.isEmpty()) {
+            boolean[] first = new boolean[text.length()];
+            for (String u : r.urls) {
+                String host = hostOf(u);
+                if (host == null) continue;
+                int i = 0;
+                while (true) {
+                    int p = text.indexOf(host, i);
+                    if (p < 0) break;
+                    pos.get(u).add(p);
+                    i = p + host.length();
+                }
+            }
+        }
         for (String u : r.urls) {
-            List<Integer> ps = new ArrayList<>();
-            ps.addAll(allIndex(text, u));
-            String host = hostOf(u);
-            if (host != null && !host.isEmpty()) ps.addAll(allIndex(text, host));
+            List<Integer> ps = pos.get(u);
             Collections.sort(ps);
-            pos.put(u, ps);
         }
         for (String k : r.keys) {
             int kp = text.indexOf(k);
@@ -332,7 +374,6 @@ public class SmartParser {
             int bestD = Integer.MAX_VALUE;
             for (String u : r.urls) {
                 List<Integer> ps = pos.get(u);
-                // 文本中位于 key 之前的最后一个 URL 位置
                 int up = -1;
                 for (int i : ps) { if (i <= kp) up = i; else break; }
                 int d = up < 0 ? Integer.MAX_VALUE / 2 : Math.abs(kp - up);

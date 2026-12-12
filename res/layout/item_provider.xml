@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/card"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:layout_marginTop="10dp"
+    android:background="@drawable/bg_card">
+
+    <!-- 卡片头 -->
+    <LinearLayout
+        android:id="@+id/head"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="14dp"
+        android:paddingRight="10dp"
+        android:paddingTop="13dp"
+        android:paddingBottom="13dp">
+
+        <TextView
+            android:id="@+id/tv_monogram"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/bg_btn_primary"
+            android:gravity="center"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginLeft="11dp"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/tv_name"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxWidth="160dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    style="@style/T.CardTitle" />
+
+                <TextView
+                    android:id="@+id/chip_keys"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="7dp"
+                    style="@style/Chip" />
+
+                <TextView
+                    android:id="@+id/chip_models"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="5dp"
+                    android:textColor="@color/accent"
+                    android:background="@drawable/bg_chip_accent"
+                    style="@style/Chip" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_url"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:maxLines="1"
+                android:ellipsize="middle"
+                style="@style/T.Meta" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btn_more"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:gravity="center"
+            android:text="⋮"
+            android:textColor="@color/text2"
+            android:textSize="19sp" />
+
+        <TextView
+            android:id="@+id/tv_arrow"
+            android:layout_width="26dp"
+            android:layout_height="34dp"
+            android:gravity="center"
+            android:text="▸"
+            android:textColor="@color/text3"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- 展开区 -->
+    <LinearLayout
+        android:id="@+id/body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone"
+        android:paddingLeft="13dp"
+        android:paddingRight="13dp"
+        android:paddingBottom="14dp" />
+
+</LinearLayout>

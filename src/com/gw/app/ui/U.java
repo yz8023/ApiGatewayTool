@@ -20,21 +20,21 @@ import android.widget.Toast;
 public class U {
 
     /* 配色：深色 + 蓝紫渐变 */
-    public static final int BG = 0xFF0A0E18;
-    public static final int CARD = 0xFF131C2E;
-    public static final int CARD2 = 0xFF0E1524;
-    public static final int STROKE = 0xFF243352;
-    public static final int TEXT = 0xFFE8EEFA;
-    public static final int TEXT2 = 0xFF93A4C4;
-    public static final int TEXT3 = 0xFF667A9C;
-    public static final int ACCENT = 0xFF4D8DFF;
-    public static final int ACCENT2 = 0xFF7C5CFF;
-    public static final int OK = 0xFF39D98A;
-    public static final int WARN = 0xFFF2B33D;
-    public static final int BAD = 0xFFFF6B81;
-    public static final int OK_BG = 0xFF10331F;
-    public static final int WARN_BG = 0xFF362A0F;
-    public static final int BAD_BG = 0xFF3A1620;
+    public static final int BG = 0xFF070A11;
+    public static final int CARD = 0xFF111726;
+    public static final int CARD2 = 0xFF0C121D;
+    public static final int STROKE = 0xFF1E2942;
+    public static final int TEXT = 0xFFF2F6FD;
+    public static final int TEXT2 = 0xFF8FA1BF;
+    public static final int TEXT3 = 0xFF5C6E8C;
+    public static final int ACCENT = 0xFF4F7DFF;
+    public static final int ACCENT2 = 0xFF8B5CF6;
+    public static final int OK = 0xFF34D399;
+    public static final int WARN = 0xFFFBBF24;
+    public static final int BAD = 0xFFF87171;
+    public static final int OK_BG = 0xFF122A22;
+    public static final int WARN_BG = 0xFF2A2312;
+    public static final int BAD_BG = 0xFF2A1518;
 
     public static int dp(Context c, float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics());

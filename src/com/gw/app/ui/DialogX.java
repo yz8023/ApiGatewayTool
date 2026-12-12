@@ -152,7 +152,7 @@ public class DialogX {
         LinearLayout btnRow = U.row(a);
         btnRow.setGravity(Gravity.END);
         if (onImport != null) {
-            TextView imp = Buttons.small(a, "导入", U.ACCENT);
+            TextView imp = Buttons.small(a, "存成文件", U.ACCENT);
             imp.setOnClickListener(onImport);
             btnRow.addView(imp, U.lpm(a, -2, -2, 0));
         }

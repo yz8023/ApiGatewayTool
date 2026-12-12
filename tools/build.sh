@@ -42,9 +42,18 @@ javac --release 8 -nowarn -encoding UTF-8 \
 
 echo "==> 4/6 D8 dex"
 find "$OUT/gen-classes" -name '*.class' > "$OUT/classlist.txt"
+# 注意：依赖 jar 必须作为「程序输入」传给 d8（不能只给 --classpath，否则不会被打进 dex，
+# 运行时就会 NoClassDefFoundError: okhttp3/MediaType）
 "$D8" --release --min-api 24 --lib "$PLATFORM" \
-  --classpath $(ls $PROJ/libs/*.jar | tr '\n' ' ') \
-  --output "$OUT/dex" $(cat "$OUT/classlist.txt") >/dev/null
+  --output "$OUT/dex" $(cat "$OUT/classlist.txt") $(ls $PROJ/libs/*.jar | tr '\n' ' ') >/dev/null
+
+echo "    校验依赖是否已打包进 dex"
+if ! strings "$OUT/dex/classes.dex" | grep -qx "Lokhttp3/OkHttpClient;"; then
+  echo "!! okhttp3 未进入 dex，构建失败"; exit 1
+fi
+if ! strings "$OUT/dex/classes.dex" | grep -qx "Lokio/Buffer;"; then
+  echo "!! okio 未进入 dex，构建失败"; exit 1
+fi
 
 echo "==> 5/6 打包"
 cp "$OUT/base.apk" "$OUT/unsigned.apk"

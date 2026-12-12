@@ -18,6 +18,8 @@ public class Model {
         public String url;         // https://host/v1
         public long createdAt;
         public String apiMode = "";  // 自动探测出可用协议: chat / responses / anthropic
+        /** 同一网关地址的自动归类组（host 相同即同组） */
+        public String hostGroup = "";
 
         public Provider() {}
 
@@ -36,6 +38,7 @@ public class Model {
                 o.put("url", url);
                 o.put("createdAt", createdAt);
                 o.put("apiMode", apiMode == null ? "" : apiMode);
+                o.put("hostGroup", hostGroup == null ? "" : hostGroup);
             } catch (Exception ignored) {}
             return o;
         }
@@ -47,6 +50,7 @@ public class Model {
             p.url = o.optString("url", "");
             p.createdAt = o.optLong("createdAt", System.currentTimeMillis());
             p.apiMode = o.optString("apiMode", "");
+            p.hostGroup = o.optString("hostGroup", "");
             return p;
         }
     }

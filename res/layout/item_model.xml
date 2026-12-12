@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingLeft="10dp"
+    android:paddingRight="4dp"
+    android:paddingTop="7dp"
+    android:paddingBottom="7dp">
+
+    <TextView
+        android:id="@+id/tv_model"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:maxLines="1"
+        android:ellipsize="middle"
+        android:textColor="@color/text"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/tv_latency"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginRight="6dp"
+        style="@style/T.Meta" />
+
+    <TextView
+        android:id="@+id/chip_status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        style="@style/Chip" />
+
+    <TextView
+        android:id="@+id/btn_copy"
+        android:layout_width="32dp"
+        android:layout_height="30dp"
+        android:gravity="center"
+        android:text="⧉"
+        android:textColor="@color/text3"
+        android:textSize="13sp" />
+</LinearLayout>
