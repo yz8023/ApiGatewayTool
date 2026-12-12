@@ -1,0 +1,124 @@
+package com.gw.app;
+
+import java.util.*;
+
+/**
+ * 纯逻辑单元测试（不需要 Android 设备，秒级跑完）：
+ *   bash tests/run-tests.sh
+ */
+
+public class CoreTests {
+    static int pass = 0, fail = 0;
+
+    static void eq(String label, Object got, Object want) {
+        boolean ok = Objects.equals(String.valueOf(got), String.valueOf(want));
+        if (ok) { pass++; System.out.println("  OK  " + label); }
+        else { fail++; System.out.println("  XX  " + label + "\n      got:  " + got + "\n      want: " + want); }
+    }
+
+    static void ok(String label, boolean cond, String extra) {
+        if (cond) { pass++; System.out.println("  OK  " + label); }
+        else { fail++; System.out.println("  XX  " + label + "   " + extra); }
+    }
+
+    public static void main(String[] a) throws Exception {
+        System.out.println("== normalizeUrl ==");
+        eq("strip /chat/completions", SmartParser.normalizeUrl("https://api.keyruo.com/v1/chat/completions"), "https://api.keyruo.com/v1");
+        eq("add /v1", SmartParser.normalizeUrl("https://api.keyruo.com"), "https://api.keyruo.com/v1");
+        eq("keep /v1", SmartParser.normalizeUrl("https://sub.omniai.cc/v1/"), "https://sub.omniai.cc/v1");
+        eq("bare domain", SmartParser.normalizeUrl("token.lightvela.ai"), "https://token.lightvela.ai/v1");
+        eq("with path", SmartParser.normalizeUrl("https://xx.com/api/v1"), "https://xx.com/api/v1");
+        eq("trailing comma", SmartParser.normalizeUrl("https://a.com/v1,"), "https://a.com/v1");
+        eq("models strip", SmartParser.normalizeUrl("https://a.com/v1/models"), "https://a.com/v1");
+        eq("port kept", SmartParser.normalizeUrl("http://127.0.0.1:8080/v1"), "http://127.0.0.1:8080/v1");
+        eq("garbage", SmartParser.normalizeUrl("这不是地址"), null);
+        eq("derive name", SmartParser.deriveName("https://token.lightvela.ai/v1"), "lightvela");
+        eq("derive name 2", SmartParser.deriveName("https://sub.omniai.cc/v1"), "omniai");
+        eq("derive name 3", SmartParser.deriveName("https://api.keyruo.com/v1"), "keyruo");
+
+        System.out.println("== sample1: claude settings json ==");
+        String s1 = "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"https://api.keyruo.com\",\n    \"ANTHROPIC_AUTH_TOKEN\": \"sk-c928765ecf0bbc45261e7bf26f5937e76fc4585b04a796937ba859a5725fe4ed\",\n    \"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC\": \"1\"\n  }\n}";
+        SmartParser.Result r1 = SmartParser.parse(s1);
+        eq("urls", r1.urls, "[https://api.keyruo.com/v1]");
+        ok("key found", r1.keys.contains("sk-c928765ecf0bbc45261e7bf26f5937e76fc4585b04a796937ba859a5725fe4ed"), r1.keys.toString());
+        eq("hits", r1.hits.size(), 1);
+        eq("hit name", r1.hits.get(0).name, "keyruo");
+        eq("hit keys", r1.hits.get(0).keys.size(), 1);
+
+        System.out.println("== sample2: env + codex toml ==");
+        String s2 = "export ANTHROPIC_BASE_URL=\"https://api.keyruo.com\"\n"
+                + "export ANTHROPIC_AUTH_TOKEN=\"sk-c928765ecf0bbc45261e7bf26f5937e76fc4585b04a796937ba859a5725fe4ed\"\n"
+                + "export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\n\n"
+                + "model_provider = \"OpenAI\"\nmodel = \"gpt-5.5\"\n\n[model_providers.OpenAI]\n"
+                + "name = \"OpenAI\"\nbase_url = \"https://sub.omniai.cc/v1\"\n"
+                + "model_catalog_url = \"https://sub.omniai.cc/v1/models\"\nwire_api = \"responses\"\n";
+        SmartParser.Result r2 = SmartParser.parse(s2);
+        ok("urls found", r2.urls.size() >= 1, r2.urls.toString());
+        eq("normalized first", r2.urls.get(0), "https://sub.omniai.cc/v1");
+        eq("keys", r2.keys.size(), 1);
+
+        System.out.println("== sample3: OPENAI_API_KEY json ==");
+        String s3 = "{\n  \"OPENAI_API_KEY\": \"sk-07857fd8f5e1e962b2689e311730d86cb6999e41026b2636b7f8b2cd85596e6d\"\n}";
+        SmartParser.Result r3 = SmartParser.parse(s3);
+        ok("key3", r3.keys.size() == 1, r3.keys.toString());
+        eq("starts with sk-", r3.keys.isEmpty() ? "" : r3.keys.get(0).substring(0, 3), "sk-");
+
+        System.out.println("== multi gateway ==");
+        String s4 = "网关1：https://a.example.com/v1\n密钥：sk-aaaaaaaaaaaaaaaaaaaaaaaaaaaa\nsk-bbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n"
+                + "网关2：https://b.example.com/v1\n密钥：sk-cccccccccccccccccccccccccccc\n";
+        SmartParser.Result r4 = SmartParser.parse(s4);
+        System.out.println("  urls=" + r4.urls + " hits=" + r4.hits.size());
+        for (SmartParser.Hit h : r4.hits) System.out.println("   " + h.url + " -> " + h.keys.size());
+        ok("multi grouped", r4.hits.size() == 2, "hits=" + r4.hits.size());
+
+        System.out.println("== no-prefix key fallback ==");
+        String s5 = "https://x.example.com/v1\nkey: AbCdEf0123456789AbCdEf0123456789\n";
+        SmartParser.Result r5 = SmartParser.parse(s5);
+        ok("fallback key", r5.keys.size() == 1, r5.keys.toString());
+
+        System.out.println("== json provider array ==");
+        String s6 = "[{\"name\":\"A\",\"key\":\"sk-1111111111111111111111111111111111\",\"base_url\":\"https://a.com/v1\"},"
+                + "{\"name\":\"B\",\"api_key\":\"sk-2222222222222222222222222222222222\",\"url\":\"https://b.com\"}]";
+        SmartParser.Result r6 = SmartParser.parse(s6);
+        eq("json hits", r6.hits.size(), 2);
+        eq("json url norm", r6.urls.get(1), "https://b.com/v1");
+        eq("name kept", r6.hits.get(0).name, "A");
+
+        System.out.println("== Exporter ==");
+        Model.Store st = new Model.Store();
+        Model.Provider p = new Model.Provider("p1", "keyruo", "https://api.keyruo.com/v1");
+        Model.Key k = new Model.Key("k1", "p1", "sk-c928765ecf0bbc45261e7bf26f5937e76fc4585b04a796937ba859a5725fe4ed");
+        k.status = Model.Key.ST_OK;
+        k.message = "模型 12 个";
+        st.providers.add(p);
+        st.keys.add(k);
+        st.models.put("p1", Arrays.asList("claude-sonnet-4-5", "gpt-5.5"));
+        App.store.providers.addAll(st.providers);
+        App.store.keys.addAll(st.keys);
+        App.store.models.putAll(st.models);
+        List<Exporter.Row> rows = Exporter.rows(st.providers, st.keys, false, true);
+        eq("rows", rows.size(), 1);
+        String env = Exporter.build("env", rows);
+        ok("env has base url", env.contains("ANTHROPIC_BASE_URL=\"https://api.keyruo.com/v1\""), env);
+        String json = Exporter.build("openai", rows);
+        ok("json shape", json.trim().startsWith("[") && json.contains("\"base_url\""), json);
+        try { new org.json.JSONArray(json); ok("json parses", true, ""); } catch (Exception e) { ok("json parses", false, e.toString()); }
+        String settings = Exporter.build("settings", rows);
+        try { new org.json.JSONObject(settings); ok("settings parses", settings.contains("ANTHROPIC_AUTH_TOKEN"), settings); } catch (Exception e) { ok("settings parses", false, e.toString()); }
+        String codex = Exporter.build("codex", rows);
+        ok("codex section", codex.contains("[model_providers.custom]"), codex);
+        ok("csv", Exporter.build("csv", rows).contains("keyruo,"), "");
+
+        System.out.println("== Store roundtrip ==");
+        st.settings.concurrency = 16;
+        String dump = st.toJsonString();
+        Model.Store back = Model.Store.parse(dump);
+        eq("providers roundtrip", back.providers.size(), 1);
+        eq("keys roundtrip", back.keys.get(0).value, k.value);
+        eq("models roundtrip", back.models.get("p1").size(), 2);
+        eq("settings roundtrip", back.settings.concurrency, 16);
+
+        System.out.println("\n结果: " + pass + " 通过, " + fail + " 失败");
+        if (fail > 0) System.exit(1);
+    }
+}
