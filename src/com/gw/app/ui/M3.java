@@ -66,6 +66,7 @@ public class M3 {
         private final LinearLayout content;
         private final LinearLayout footer;
         private final ScrollView scroll;
+        private View backstop;
         private boolean canceledOnTouch = true;
 
         private Sheet(Activity a) {
@@ -105,8 +106,15 @@ public class M3 {
             footer.setVisibility(View.GONE);
             wrap.addView(footer, new LinearLayout.LayoutParams(-1, -2));
 
+            // 顶部空白 = 「外部」，点一下收起。
+            // 先铺背板再放弹层，避免背板盖住弹层内容（原来点弹层上方空白没反应就是层级问题）
+            backstop = new View(a);
+            backstop.setOnClickListener(v -> { if (canceledOnTouch) dismiss(); });
+            root.addView(backstop, new FrameLayout.LayoutParams(-1, -1));
+
             FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
             root.addView(wrap, wlp);
+
             dialog.setContentView(root);
 
             Window w = dialog.getWindow();
@@ -268,6 +276,8 @@ public class M3 {
         root.setPadding(U.dp(a, 20), U.dp(a, 24), U.dp(a, 20), U.dp(a, 24));
         FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
         wrap.setElevation(U.dp(a, 8));
+        root.setOnClickListener(v -> d.dismiss());     // 点四周留白收起
+        wrap.setClickable(true);                        // 点卡片本体不收起
         root.addView(wrap, wlp);
         d.setContentView(root);
 

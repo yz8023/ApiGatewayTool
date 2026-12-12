@@ -620,17 +620,31 @@ public class MainActivity extends Activity {
         TextView subTv = row.findViewById(R.id.tv_sub);
         if (sub == null || sub.isEmpty()) subTv.setVisibility(View.GONE);
         else subTv.setText(sub);
-        View sw = row.findViewById(R.id.sw);
-        sw.setSelected(value);
+        final View sw = row.findViewById(R.id.sw);
+        final boolean[] on = {value};
+        applySwitch(sw, value, false);
         row.setOnClickListener(v -> {
-            boolean now = !sw.isSelected();
-            sw.setSelected(now);
-            sw.animate().scaleX(1.06f).scaleY(1.06f).setDuration(90)
-                    .withEndAction(() -> sw.animate().scaleX(1f).scaleY(1f).setDuration(90).start()).start();
+            boolean now = !on[0];
+            on[0] = now;
+            applySwitch(sw, now, true);
             cb.on(row, now);
         });
         row.setBackgroundResource(R.drawable.bg_row);
         return row;
+    }
+
+    /** 自绘 M3 Switch：轨道颜色切换 + 圆点左右平移（切换时带动画） */
+    private void applySwitch(View track, boolean on, boolean animate) {
+        track.setSelected(on);
+        track.setActivated(on);
+        View thumb = (View) ((ViewGroup) track).getChildAt(0);
+        float travel = U.dp(this, 48 - 22 - 8);   // 轨道宽 - 圆点 - 两侧留白
+        if (animate) {
+            thumb.animate().translationX(on ? travel : 0f).setDuration(160)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        } else {
+            thumb.setTranslationX(on ? travel : 0f);
+        }
     }
 
     /** 可点行：图标 + 文字 + 右箭头 */

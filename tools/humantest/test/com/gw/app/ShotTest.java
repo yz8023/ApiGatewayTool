@@ -139,6 +139,24 @@ public class ShotTest {
         }
         Robolectric.flushForegroundThreadScheduler();
 
+        // 设置页开关：点一下（打开→关闭），再点回来，各拍一张对比
+        act.findViewById(R.id.nav_settings).performClick();
+        Robolectric.flushForegroundThreadScheduler();
+        View swRow = null;
+        View sw = findById(act.findViewById(R.id.list), R.id.sw);
+        if (sw != null) {
+            swRow = sw;
+            while (swRow != null && !swRow.isClickable()) swRow = (View) swRow.getParent();
+        }
+        if (swRow != null) {
+            shot(act, "10_settings_switch_on.png");
+            swRow.performClick();
+            Robolectric.flushForegroundThreadScheduler();
+            shot(act, "11_settings_switch_off.png");
+            swRow.performClick();
+            Robolectric.flushForegroundThreadScheduler();
+        }
+
         // 设置页的编号选择弹层
         act.findViewById(R.id.nav_settings).performClick();
         Robolectric.flushForegroundThreadScheduler();
@@ -149,6 +167,18 @@ public class ShotTest {
             Dialog pick = ShadowDialog.getLatestDialog();
             if (pick != null) { shot(pick, "09_sheet_choice.png"); pick.dismiss(); }
         }
+    }
+
+    private static View findById(View v, int id) {
+        if (v.getId() == id) return v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View r = findById(g.getChildAt(i), id);
+                if (r != null) return r;
+            }
+        }
+        return null;
     }
 
     private static View clickableAncestor(View v) {

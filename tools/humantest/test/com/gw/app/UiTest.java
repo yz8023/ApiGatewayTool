@@ -223,6 +223,80 @@ public class UiTest {
                 act.findViewById(R.id.fab).getVisibility() == View.VISIBLE);
     }
 
+    /** 开关：点一下状态真的翻转（数据 + 外观），再点回来 */
+    @Test
+    public void t13_switchesToggle() {
+        seed();
+        MainActivity act = Robolectric.buildActivity(MainActivity.class).setup().get();
+        act.findViewById(R.id.nav_settings).performClick();
+        Robolectric.flushForegroundThreadScheduler();
+        LinearLayout list = act.findViewById(R.id.list);
+        // 找到「用 /models 快速探活」这一行
+        View sw = findById(list, R.id.sw);
+        assertNotNull("设置页应有自绘开关", sw);
+        View row = (View) sw;
+        while (!row.isClickable()) row = (View) row.getParent();
+        boolean before = App.store.settings.probeModelsEndpoint;
+        boolean selBefore = sw.isSelected();
+        row.performClick();
+        Robolectric.flushForegroundThreadScheduler();
+        assertTrue("点击后状态应翻转", sw.isSelected() != selBefore);
+        assertTrue("数据也应翻转", App.store.settings.probeModelsEndpoint != before);
+        // 圆点应该有位移或颜色变化（视觉反馈）
+        View thumb = (View) ((ViewGroup) sw).getChildAt(0);
+        System.out.println("  开关: before=" + selBefore + " after=" + sw.isSelected()
+                + " thumb tx=" + thumb.getTranslationX());
+        row.performClick();
+        Robolectric.flushForegroundThreadScheduler();
+        assertEquals("再点一次应回到原状态", selBefore, ((View) sw).isSelected());
+    }
+
+    /** 底部弹层：点顶部空白（背板）要能收起 */
+    @Test
+    public void t14_sheetDismissOnOutside() {
+        seed();
+        MainActivity act = Robolectric.buildActivity(MainActivity.class).setup().get();
+        act.findViewById(R.id.fab).performClick();
+        Robolectric.flushForegroundThreadScheduler();
+        android.app.Dialog d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertNotNull("应弹出导入面板", d);
+        assertTrue(d.isShowing());
+        // 布局后点背板（全屏那个 View）
+        View root = d.getWindow().getDecorView();
+        root.measure(android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(2340, android.view.View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 1080, 2340);
+        View backstop = findBackstop(root);
+        assertNotNull("弹层应有一层可点击的背板", backstop);
+        backstop.performClick();
+        Robolectric.flushForegroundThreadScheduler();
+        assertFalse("点空白处应收起面板", d.isShowing());
+    }
+
+    private View findById(View v, int id) {
+        if (v.getId() == id) return v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View r = findById(g.getChildAt(i), id);
+                if (r != null) return r;
+            }
+        }
+        return null;
+    }
+
+    private View findBackstop(View v) {
+        if (v.isClickable() && v instanceof View && v.getClass() == View.class) return v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View r = findBackstop(g.getChildAt(i));
+                if (r != null) return r;
+            }
+        }
+        return null;
+    }
+
     @Test
     public void t5_emptyState() {
         App.store.providers.clear();

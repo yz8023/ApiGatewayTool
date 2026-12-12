@@ -35,9 +35,17 @@
             style="@style/Text.Supporting" />
     </LinearLayout>
 
-    <include
-        layout="@layout/w_switch"
+    <FrameLayout
         android:id="@+id/sw"
         android:layout_width="48dp"
-        android:layout_height="30dp" />
+        android:layout_height="30dp"
+        android:background="@drawable/bg_switch_track">
+
+        <View
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="start|center_vertical"
+            android:layout_marginLeft="4dp"
+            android:background="@drawable/bg_switch_thumb" />
+    </FrameLayout>
 </LinearLayout>
