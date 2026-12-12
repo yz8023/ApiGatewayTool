@@ -619,5 +619,35 @@ public class CoreTests {
         se.accounts.add(sa3);
         Model.Store seBack = Model.Store.parse(se.toJsonString());
         eq("statError round-trip", seBack.accounts.get(0).statError, sa3.statError);
+
+        // ===== v2.13：脚本带回的统计（内置「站点统计抓取」）=====
+        System.out.println("== script stats ==");
+        Scripts.Out so = Scripts.parse("{\"totalTokens\":265500000,\"inputTokens\":84510000,"
+                + "\"outputTokens\":1410000,\"cacheTokens\":179570000,\"requests\":1234,"
+                + "\"totalCost\":12.3456,\"todayCost\":0.42,\"avgLatencyMs\":820,"
+                + "\"source\":\"/api/v1/usage/dashboard/stats\"}");
+        eq("script total", so.totalTokens, 265500000.0);
+        eq("script cache", so.cacheTokens, 179570000.0);
+        eq("script avg", so.avgLatencyMs, 820.0);
+        eq("script source", so.statSource, "/api/v1/usage/dashboard/stats");
+        ok("snake_case keys also parsed", Scripts.parse(
+                "{\"total_tokens\":1000,\"total_requests\":9,\"average_duration_ms\":300}").requests == 9, "");
+        ok("missing fields stay NaN", Double.isNaN(new Scripts.Out().totalTokens), "");
+
+        // 统计脚本字段存档往返
+        Model.Store statSt = new Model.Store();
+        Model.Account ac2 = new Model.Account("a", "https://keyruo.com", "e@x.com");
+        ac2.statScript = "window.__gwOut={totalTokens:1}";
+        ac2.statScriptName = "stats.js";
+        ac2.statScriptStatus = "同步时自动抓取成功";
+        ac2.statScriptAt = 1700000000000L;
+        ac2.statLog = "· [统计] total=1";
+        ac2.statBy = "内置统计抓取";
+        statSt.accounts.add(ac2);
+        Model.Store ssBack = Model.Store.parse(statSt.toJsonString());
+        eq("statScript round-trip", ssBack.accounts.get(0).statScript, ac2.statScript);
+        eq("statScriptName round-trip", ssBack.accounts.get(0).statScriptName, "stats.js");
+        eq("statScriptAt round-trip", ssBack.accounts.get(0).statScriptAt, 1700000000000L);
+        eq("statBy round-trip", ssBack.accounts.get(0).statBy, "内置统计抓取");
     }
 }

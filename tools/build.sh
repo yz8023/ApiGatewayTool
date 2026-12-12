@@ -31,6 +31,7 @@ echo "==> 2/6 链接资源"
   --java "$OUT/gen" \
   --min-sdk-version 24 --target-sdk-version 34 \
   --auto-add-overlay \
+  -A "$PROJ/assets" \
   "$OUT/res/compiled.zip"
 
 echo "==> 3/6 生成 R.java & 编译 Java"
@@ -46,6 +47,10 @@ find "$OUT/gen-classes" -name '*.class' > "$OUT/classlist.txt"
 # 运行时就会 NoClassDefFoundError: okhttp3/MediaType）
 "$D8" --release --min-api 24 --lib "$PLATFORM" \
   --output "$OUT/dex" $(cat "$OUT/classlist.txt") $(ls $PROJ/libs/*.jar | tr '\n' ' ') >/dev/null
+
+if ! unzip -l "$OUT/base.apk" | grep -q "assets/stats_probe.js"; then
+  echo "!! 内置统计脚本 assets/stats_probe.js 未打进 apk，构建失败"; exit 1
+fi
 
 echo "    校验依赖是否已打包进 dex"
 if ! strings "$OUT/dex/classes.dex" | grep -qx "Lokhttp3/OkHttpClient;"; then

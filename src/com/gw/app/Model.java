@@ -60,6 +60,15 @@ public class Model {
         public boolean statOk = false;
         /** 上次抓统计失败的原因（显示在界面，方便判断是站点没接口还是登录态问题） */
         public String statError = "";
+        /** 统计来源（内置接口 / 内置统计抓取脚本 · 接口路径），显示用 */
+        public String statBy = "";
+
+        // ---------- 站点统计抓取脚本（接口因站点而异时用）----------
+        public String statScript = "";       // 空 = 用内置抓取脚本
+        public String statScriptName = "";
+        public String statScriptStatus = "";
+        public long statScriptAt = 0;
+        public String statLog = "";
 
         public Account() {}
         public Account(String id, String base, String email) {
@@ -124,6 +133,12 @@ public class Model {
                 o.put("statUnlimited", statUnlimited);
                 o.put("statOk", statOk);
                 o.put("statError", statError == null ? "" : statError);
+                o.put("statBy", statBy == null ? "" : statBy);
+                o.put("statScript", statScript == null ? "" : statScript);
+                o.put("statScriptName", statScriptName == null ? "" : statScriptName);
+                o.put("statScriptStatus", statScriptStatus == null ? "" : statScriptStatus);
+                o.put("statScriptAt", statScriptAt);
+                o.put("statLog", statLog == null ? "" : statLog);
             } catch (Exception ignored) {}
             return o;
         }
@@ -163,6 +178,12 @@ public class Model {
             a.statUnlimited = o.optBoolean("statUnlimited", false);
             a.statOk = o.optBoolean("statOk", false);
             a.statError = o.optString("statError", "");
+            a.statBy = o.optString("statBy", "");
+            a.statScript = o.optString("statScript", "");
+            a.statScriptName = o.optString("statScriptName", "");
+            a.statScriptStatus = o.optString("statScriptStatus", "");
+            a.statScriptAt = o.optLong("statScriptAt", 0);
+            a.statLog = o.optString("statLog", "");
             return a;
         }
 

@@ -68,6 +68,7 @@ public class M3 {
         private final ScrollView scroll;
         private View backstop;
         private boolean canceledOnTouch = true;
+        private int maxBodyHeight = 0;
 
         private Sheet(Activity a) {
             activity = a;
@@ -132,6 +133,21 @@ public class M3 {
             return new Sheet(a);
         }
 
+        /**
+         * 把弹层总高度压到屏幕的 92% 以内：内容多时中间滚动，
+         * 底部按钮永远在屏幕里（Robolectric 里就靠 maxBodyHeight 限制 body）。
+         */
+        public Sheet limitHeight() {
+            try {
+                int h = activity.getResources().getDisplayMetrics().heightPixels;
+                int max = (int) (h * 0.92f);
+                Window w = dialog.getWindow();
+                if (w != null) w.setLayout(-1, max);
+                maxBodyHeight = (int) (h * 0.58f);
+            } catch (Throwable ignored) {}
+            return this;
+        }
+
         public Sheet title(String text) {
             TextView t = U.bold(activity, text, 19, U.TEXT);
             t.setLetterSpacing(0f);
@@ -148,6 +164,17 @@ public class M3 {
 
         public Sheet body(View v) {
             content.addView(v, U.lpm(activity, -1, -2, 12));
+            return this;
+        }
+
+        /** 可滚动的 body（内容多时避免把底部按钮挤出屏幕） */
+        public Sheet scrollBody(View v) {
+            android.widget.ScrollView sc = new android.widget.ScrollView(activity);
+            sc.setVerticalScrollBarEnabled(false);
+            sc.addView(v, new LinearLayout.LayoutParams(-1, -2));
+            // 限高，保证底部按钮始终可见（内容多的弹层必须用这个）
+            int h = maxBodyHeight > 0 ? maxBodyHeight : U.dp(activity, 340);
+            content.addView(sc, U.lpm(activity, -1, h, 12));
             return this;
         }
 
@@ -170,8 +197,24 @@ public class M3 {
             return this;
         }
 
+        /**
+         * 底部按钮：主按钮在右、次按钮在左（与动作语义一致）。
+         * 页面里另有自定义主按钮时，传 primary="" 只显示一个次按钮（关闭）。
+         */
         public Sheet actions(String primary, Runnable onPrimary, String secondary, Runnable onSecondary) {
             footer.removeAllViews();
+            if (primary == null || primary.isEmpty()) {
+                TextView only = U.bold(activity, secondary == null || secondary.isEmpty() ? "关闭" : secondary,
+                        13.5f, U.TEXT2);
+                only.setGravity(Gravity.CENTER);
+                only.setBackgroundResource(R.drawable.bg_btn_ghost);
+                only.setOnClickListener(v -> {
+                    if (onSecondary != null) onSecondary.run();
+                    else dismiss();
+                });
+                footer.addView(only, U.lp(-1, U.dp(activity, 48), 0f));
+                return this;
+            }
             footer.setVisibility(View.VISIBLE);
             boolean hasSec = secondary != null;
             if (hasSec) {

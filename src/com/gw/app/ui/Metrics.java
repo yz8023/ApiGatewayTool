@@ -103,12 +103,19 @@ public final class Metrics {
         LinearLayout head = new LinearLayout(a);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(U.bold(a, title, 12.5f, U.TEXT), new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView t2 = U.bold(a, title, 12.5f, U.TEXT);
+        t2.setMaxLines(1);
+        head.addView(t2, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         if (sub != null && !sub.isEmpty()) {
             TextView s = U.tv(a, sub, 9.5f, U.TEXT3);
             s.setMaxLines(1);
-            head.addView(s);
+            s.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            s.setGravity(Gravity.END);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            slp.leftMargin = U.dp(a, 8);
+            head.addView(s, slp);
         }
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

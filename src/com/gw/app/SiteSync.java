@@ -272,6 +272,7 @@ public class SiteSync {
                 Object inner = o.opt("data") == null ? o : o.opt("data");
                 if (applyUsageAny(inner, acc)) {
                     acc.statError = "";
+                    acc.statBy = "内置接口 · " + t[0];
                     return true;
                 }
                 last = "站点未返回统计字段（" + r.http + "）";
@@ -339,7 +340,12 @@ public class SiteSync {
         if (cost >= 0) { acc.statTotalCost = cost; any = true; }
         if (today >= 0) { acc.statTodayCost = today; any = true; }
         if (lat >= 0) { acc.statAvgLatency = lat; any = true; }
-        if (any) { acc.statAt = System.currentTimeMillis(); acc.statOk = true; acc.statError = ""; }
+        if (any) {
+            acc.statAt = System.currentTimeMillis();
+            acc.statOk = true;
+            acc.statError = "";
+            acc.statBy = "内置接口";
+        }
         return any;
     }
 

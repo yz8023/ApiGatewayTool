@@ -85,6 +85,9 @@ public class MainActivity extends Activity {
     private static final int REQ_OPEN = 1001;
     private static final int REQ_SAVE = 1002;
     private static final int REQ_SCRIPT = 1003;
+    private static final int REQ_STAT_SCRIPT = 1004;
+    /** 正在等待「统计脚本」文件的账号 */
+    private Model.Account pendingStatsAccount = null;
     /** 从文件导入脚本时的目标账号（null = 共用脚本） */
     private Model.Account pendingScriptTarget = null;
     private M3.Sheet activeScriptSheet = null;
@@ -368,6 +371,41 @@ public class MainActivity extends Activity {
                 }
             } catch (Exception e) {
                 U.toast(this, "读取脚本失败：" + e.getMessage());
+            }
+            return;
+        }
+        if (req == REQ_STAT_SCRIPT) {
+            if (pendingStatsAccount == null) return;
+            try {
+                java.io.InputStream in3 = getContentResolver().openInputStream(data.getData());
+                java.io.ByteArrayOutputStream bo3 = new java.io.ByteArrayOutputStream();
+                byte[] b3 = new byte[8192];
+                int n3;
+                while ((n3 = in3.read(b3)) > 0) bo3.write(b3, 0, n3);
+                in3.close();
+                String js = bo3.toString("UTF-8");
+                String name = "stats.js";
+                android.database.Cursor cu = getContentResolver().query(data.getData(), null, null, null, null);
+                if (cu != null) {
+                    if (cu.moveToFirst()) {
+                        int idx = cu.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                        if (idx >= 0) name = cu.getString(idx);
+                    }
+                    cu.close();
+                }
+                Model.Account a = pendingStatsAccount;
+                a.statScript = js;
+                a.statScriptName = name;
+                a.statScriptStatus = "";
+                a.statScriptAt = 0;
+                App.saveAsync();
+                lastStructKey = null;
+                render();
+                U.toast(this, "已导入统计脚本 " + name + "（" + js.length() + " 字符）");
+            } catch (Exception e) {
+                U.toast(this, "读取脚本失败：" + e.getMessage());
+            } finally {
+                pendingStatsAccount = null;
             }
             return;
         }
@@ -1115,7 +1153,9 @@ public class MainActivity extends Activity {
     /** 单个账号的统计块（展开后） */
     private View accountStatBlock(Model.Account a) {
         String sub = a.statOk
-                ? (a.statAt > 0 ? "读取于 " + App.ts(a.statAt) : "站点用量")
+                ? (a.statBy != null && !a.statBy.isEmpty()
+                        ? a.statBy.replaceAll(" · /api/.*$", "") + " · " + App.ts(a.statAt)
+                        : (a.statAt > 0 ? "读取于 " + App.ts(a.statAt) : "站点用量"))
                 : statFailText(a);
         View[] cells = new View[]{
                 Metrics.box(this, "总 Token", a.statOk ? Metrics.tok(a.statTotalTokens) : "—",
@@ -1380,12 +1420,21 @@ public class MainActivity extends Activity {
 
         // ---------- 账号数据统计（展开后完整版） ----------
         card.addView(accountStatBlock(a), hpad(0, 12, 0, 0));
+        LinearLayout statOps = new LinearLayout(this);
+        statOps.setOrientation(LinearLayout.HORIZONTAL);
+        statOps.setGravity(Gravity.CENTER_VERTICAL);
         TextView statFix = U.tv(this, a.statOk ? "重新获取统计 ›" : "重试获取统计 ›", 10.5f,
                 a.statOk ? U.TEXT3 : U.WARN);
-        statFix.setPadding(0, U.dp(this, 6), 0, 0);
         statFix.setClickable(true);
         statFix.setOnClickListener(v -> refreshStats(a));
-        card.addView(statFix);
+        statOps.addView(statFix, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView statScript = U.tv(this, "站点统计脚本 ›", 10.5f, U.PRIMARY);
+        statScript.setClickable(true);
+        statScript.setOnClickListener(v -> statsScriptSheet(a));
+        statOps.addView(statScript);
+        statOps.setPadding(0, U.dp(this, 7), 0, 0);
+        card.addView(statOps);
 
         // ---------- 该账号自己的密钥（与密钥页分开） ----------
         List<Model.Key> ownKeys = pid.isEmpty()
@@ -1854,6 +1903,10 @@ public class MainActivity extends Activity {
             if (script.isEmpty()) {
                 final SiteSync.Result r = fRemote == null
                         ? errResult(a, fErr) : SiteSync.mergeOnly(App.store, a, fRemote);
+                if (!a.statOk) {
+                    ui.post(() -> runStatsAuto(a, r, autoProbe));
+                    return;
+                }
                 finishSync(a, r, autoProbe);
                 return;
             }
@@ -1893,6 +1946,25 @@ public class MainActivity extends Activity {
                                     }
                                     r = list == null ? errResult(a, fErr) : SiteSync.mergeOnly(App.store, a, list);
                                 }
+                                // 内置接口没拿到统计 → 交给统计脚本（内置「站点统计抓取」）补一次
+                                if (!a.statOk) {
+                                    final String stScript = a.statScript != null && !a.statScript.trim().isEmpty()
+                                            ? a.statScript : ScriptRunner.builtinStatsScript(this);
+                                    if (!stScript.isEmpty()) {
+                                        final String stInput = Scripts.inputJson(a, keysJson);
+                                        ScriptRunner.run(MainActivity.this, a, stScript, stInput,
+                                                ScriptRunner.Mode.PAGE, false, null,
+                                                (o2, raw2, logs2) -> {
+                                                    ScriptRunner.applyStats(o2, a);
+                                                    a.statScriptAt = System.currentTimeMillis();
+                                                    a.statScriptStatus = a.statOk
+                                                            ? "同步时自动抓取成功" : "未取到统计";
+                                                    App.saveAsync();
+                                                    finishSync(a, r, autoProbe);
+                                                });
+                                        return;
+                                    }
+                                }
                                 finishSync(a, r, autoProbe);
                             }, "site-sync-merge").start();
                         });
@@ -1906,6 +1978,23 @@ public class MainActivity extends Activity {
         r.error = err == null ? "同步失败" : err;
         a.lastError = r.error;
         return r;
+    }
+
+    /** 同步末尾：内置接口没拿到统计时，自动跑一次统计脚本（内置或自定义） */
+    private void runStatsAuto(final Model.Account a, final SiteSync.Result r,
+                              final boolean autoProbe) {
+        final String stScript = a.statScript != null && !a.statScript.trim().isEmpty()
+                ? a.statScript : ScriptRunner.builtinStatsScript(this);
+        if (stScript.isEmpty()) { finishSync(a, r, autoProbe); return; }
+        final String input = Scripts.inputJson(a, keysToJsonForScript(providerIdOf(a)));
+        ScriptRunner.run(this, a, stScript, input, ScriptRunner.Mode.PAGE, false, null,
+                (o, raw, logs) -> {
+                    ScriptRunner.applyStats(o, a);
+                    a.statScriptAt = System.currentTimeMillis();
+                    a.statScriptStatus = a.statOk ? "同步时自动抓取成功" : "未取到统计";
+                    App.saveAsync();
+                    finishSync(a, r, autoProbe);
+                });
     }
 
     private void finishSync(final Model.Account a, final SiteSync.Result r, final boolean autoProbe) {
@@ -1974,6 +2063,200 @@ public class MainActivity extends Activity {
                 .body(box);
         sheet.actions("复制日志", () -> U.copy(this, log, "日志已复制"), "关闭", sheet::dismiss);
         sheet.show();
+    }
+
+    /**
+     * 站点统计脚本：因为「统计接口」各家站点都不一样，App 不猜了——
+     * 用一段在站点页面环境里跑的脚本去抓（可读 localStorage、可带令牌请求任意接口）。
+     * 内置一段「站点统计抓取」脚本，也可以换成自己的。
+     */
+    private void statsScriptSheet(final Model.Account a) {
+        final String builtin = ScriptRunner.builtinStatsScript(this);
+        final boolean usingBuiltin = a.statScript == null || a.statScript.trim().isEmpty();
+
+        LinearLayout box = U.group(this);
+        box.addView(U.bold(this, "让脚本去站点里抓统计", 13f, U.TEXT));
+        box.addView(U.tv(this, "统计接口因站点而异，App 不写死：脚本在账号的站点页面里执行，"
+                + "能读 localStorage 的登录态、能带令牌请求任意接口，结果写回「数据统计」。",
+                11.5f, U.TEXT3), hpad(0, 6, 0, 0));
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setBackground(U.rr(U.CARD2, 10, this));
+        info.setPadding(U.dp(this, 12), U.dp(this, 10), U.dp(this, 12), U.dp(this, 10));
+        info.addView(U.tv(this, "当前：", 10.5f, U.TEXT3));
+        info.addView(U.bold(this, usingBuiltin ? "内置统计抓取脚本"
+                        + (builtin.isEmpty() ? "（未找到）" : "（" + builtin.length() + " 字符）")
+                        : a.statScriptName.isEmpty() ? "自定义统计脚本" : a.statScriptName,
+                12f, U.PRIMARY), hpad(0, 3, 0, 0));
+        String lastSt = a.statScriptAt <= 0 ? "还没运行过"
+                : (a.statScriptStatus.isEmpty() ? "上次运行 " + App.ts(a.statScriptAt) : a.statScriptStatus)
+                + " · " + App.ts(a.statScriptAt);
+        info.addView(U.tv(this, lastSt, 10.5f, U.TEXT3), hpad(0, 4, 0, 0));
+        box.addView(info, hpad(0, 10, 0, 0));
+
+        final TextView statusTv = U.tv(this, "", 10.5f, U.TEXT3);
+        statusTv.setPadding(0, U.dp(this, 10), 0, 0);
+        box.addView(statusTv);
+
+        final TextView logsTv = U.tv(this, "", 10f, U.TEXT3);
+        logsTv.setLineSpacing(U.dp(this, 1.5f), 1f);
+        logsTv.setPadding(U.dp(this, 10), U.dp(this, 8), U.dp(this, 10), U.dp(this, 8));
+        logsTv.setBackgroundResource(R.drawable.bg_input);
+        logsTv.setVisibility(View.GONE);
+        android.widget.ScrollView sc = new android.widget.ScrollView(this);
+        sc.setBackgroundResource(R.drawable.bg_input);
+        logsTv.setBackground(null);
+        sc.addView(logsTv);
+        box.addView(sc, new LinearLayout.LayoutParams(-1, U.dp(this, 120)));
+
+        if (a.statLog == null || a.statLog.isEmpty()) {
+            // 没日志就不占位置（整块高度给说明与来源）
+            logsTv.setVisibility(View.GONE);
+            sc.setVisibility(View.GONE);
+        } else {
+            logsTv.setVisibility(View.VISIBLE);
+            logsTv.setText(a.statLog);
+        }
+
+        final M3.Sheet sheet = M3.Sheet.build(this)
+                .title("站点统计脚本")
+                .subtitle(a.label())
+                .body(box);
+
+        TextView btnRun = U.bold(this, "运行并解析", 12.5f, 0xFF10141A);
+        btnRun.setGravity(Gravity.CENTER);
+        btnRun.setBackground(U.rr(U.PRIMARY, 12, this));
+        btnRun.setPadding(0, U.dp(this, 12), 0, U.dp(this, 12));
+        btnRun.setClickable(true);
+        btnRun.setOnClickListener(v -> {
+            String script = usingBuiltin ? builtin : a.statScript;
+            if (script == null || script.trim().isEmpty()) {
+                U.toast(this, builtin.isEmpty() ? "内置脚本没找到，请手动导入" : "先用「导入脚本」选一个");
+                return;
+            }
+            runStatsScript(a, script, statusTv, logsTv);
+        });
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.addView(btnRun, new LinearLayout.LayoutParams(-1, -2));
+        btnRow.setPadding(0, U.dp(this, 12), 0, 0);
+        box.addView(btnRow);
+
+        // 脚本来源切换 / 导入 / 查看
+        LinearLayout ops = new LinearLayout(this);
+        ops.setOrientation(LinearLayout.HORIZONTAL);
+        ops.setWeightSum(3f);
+        ops.setPadding(0, U.dp(this, 8), 0, 0);
+        TextView bIn = U.tv(this, "内置脚本", 11.5f, usingBuiltin ? U.OK : U.PRIMARY);
+        TextView bFile = U.tv(this, "导入脚本", 11.5f, U.PRIMARY);
+        TextView bView = U.tv(this, "看脚本", 11.5f, U.PRIMARY);
+        int[][] dummy = {};
+        for (TextView t : new TextView[]{bIn, bFile, bView}) {
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
+            t.setClickable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            lp.leftMargin = U.dp(this, 4);
+            lp.rightMargin = U.dp(this, 4);
+            ops.addView(t, lp);
+        }
+        bIn.setOnClickListener(v -> {
+            a.statScript = "";
+            a.statScriptName = "";
+            App.saveAsync();
+            sheet.dismiss();
+            statsScriptSheet(a);
+            U.toast(this, "已切回内置统计抓取脚本");
+        });
+        bFile.setOnClickListener(v -> {
+            sheet.dismiss();
+            pickStatsScriptFile(a);
+        });
+        bView.setOnClickListener(v -> {
+            String script = usingBuiltin ? builtin : a.statScript;
+            LinearLayout sb = U.group(this);
+            TextView tv = U.tv(this, script, 10f, U.TEXT3);
+            tv.setLineSpacing(U.dp(this, 1.5f), 1f);
+            tv.setPadding(U.dp(this, 10), U.dp(this, 8), U.dp(this, 10), U.dp(this, 8));
+            tv.setBackgroundResource(R.drawable.bg_input);
+            android.widget.ScrollView s2 = new android.widget.ScrollView(this);
+            s2.addView(tv);
+            sb.addView(s2, new LinearLayout.LayoutParams(-1, U.dp(this, 320)));
+            M3.Sheet s3 = M3.Sheet.build(this).title(usingBuiltin ? "内置统计抓取脚本" : "自定义统计脚本")
+                    .subtitle("可改好后再从文件导入替换").body(sb);
+            s3.actions("关闭", s3::dismiss, "", null);
+            s3.show();
+        });
+        box.addView(ops);
+
+        box.addView(U.tv(this, "输出：window.__gwOut = { totalTokens, inputTokens, outputTokens, "
+                + "cacheTokens, requests, totalCost, todayCost, avgLatencyMs }，缺的字段不覆盖。",
+                10.5f, U.TEXT3), hpad(0, 10, 0, 0));
+
+        sheet.actions("", null, "关闭", sheet::dismiss);
+        sheet.show();
+    }
+
+    /** 运行统计脚本：Page 模式（站点页面环境）跑，日志留在弹层里 */
+    private void runStatsScript(final Model.Account a, final String script,
+                                final TextView statusTv, final TextView logsTv) {
+        final ScriptRunner.Mode mode = ScriptRunner.detectMode(script);
+        final StringBuilder buf = new StringBuilder();
+        if (statusTv != null) {
+            statusTv.setTextColor(U.PRIMARY);
+            statusTv.setText("运行中…（" + (mode == ScriptRunner.Mode.PAGE ? "站点页面模式，最多 20 秒" : "数据处理模式") + "）");
+        }
+        if (logsTv != null) {
+            logsTv.setVisibility(View.VISIBLE);
+            logsTv.setText("");
+        }
+        final String input = Scripts.inputJson(a, keysToJsonForScript(providerIdOf(a)));
+        ScriptRunner.run(this, a, script, input, mode, false,
+                (text, err) -> {
+                    if (buf.length() > 6000) return;
+                    buf.append(err ? "✕ " : "· ").append(text).append('\n');
+                    if (logsTv != null) logsTv.setText(buf.toString());
+                },
+                (out, raw, logList) -> {
+                    boolean ok = out != null && ScriptRunner.applyStats(out, a);
+                    String head;
+                    if (out != null && out.error != null) {
+                        head = "没取到：" + out.error;
+                    } else if (ok) {
+                        head = "统计已更新 · " + Metrics.tok(a.statTotalTokens)
+                                + (a.statRequests > 0 ? " · " + a.statRequests + " 次请求" : "")
+                                + (a.statAvgLatency >= 0 ? " · " + Metrics.dur(a.statAvgLatency) : "");
+                    } else {
+                        head = "脚本没有返回统计字段（看下面的日志）";
+                    }
+                    a.statLog = buf.toString().length() > 4000
+                            ? buf.toString().substring(0, 4000) : buf.toString();
+                    a.statScriptStatus = head;
+                    a.statScriptAt = System.currentTimeMillis();
+                    if (!ok) a.statError = "脚本未取到统计";
+                    App.saveAsync();
+                    final String h = head;
+                    runOnUiThread(() -> {
+                        if (statusTv != null) {
+                            statusTv.setTextColor(ok ? U.OK : U.BAD);
+                            statusTv.setText(h + " · " + logList.size() + " 条日志");
+                        }
+                        if (logsTv != null && buf.length() > 0) logsTv.setText(buf.toString());
+                        lastStructKey = null;
+                        render();
+                        U.toast(this, h);
+                    });
+                });
+    }
+
+    /** 导入统计脚本（.js） */
+    private void pickStatsScriptFile(final Model.Account a) {
+        pendingStatsAccount = a;
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType("*/*");
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        try { startActivityForResult(i, REQ_STAT_SCRIPT); }
+        catch (Exception e) { U.toast(this, "无法打开文件选择器"); }
     }
 
     /** 打开脚本文件选择器 */
@@ -2064,6 +2347,13 @@ public class MainActivity extends Activity {
                     lastStructKey = null;
                     render();
                     U.toast(this, head);
+                    // 脚本带回统计（例如内置「站点统计抓取」）→ 直接写进账号
+                    if (out != null && ScriptRunner.applyStats(out, a)) {
+                        App.saveAsync();
+                        lastStructKey = null;
+                        render();
+                        U.toast(this, "统计已更新：" + Metrics.tok(a.statTotalTokens));
+                    }
                     // 「应用到同步」：数据处理结果直接落库
                     if (out != null && out.keysJson != null) {
                         List<SiteSync.RemoteKey> list = SiteSync.parseRemoteKeys(out.keysJson);

@@ -43,6 +43,10 @@ import java.util.Map;
  */
 public class ScriptRunner {
 
+    /** 内置「站点统计抓取」脚本的资源名（放在 assets/） */
+    public static final String STATS_ASSET = "stats_probe.js";
+    public static final String STATS_TAG = "内置统计抓取";
+
     public enum Mode { DATA, PAGE }
 
     public interface Log {
@@ -161,6 +165,48 @@ public class ScriptRunner {
         });
     }
 
+    /** 读内置统计抓取脚本（从 apk 的 assets 里读） */
+    public static String builtinStatsScript(Activity act) {
+        java.io.InputStream in = null;
+        try {
+            in = act.getAssets().open(STATS_ASSET);
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+            return bo.toString("UTF-8");
+        } catch (Throwable t) {
+            return "";
+        } finally {
+            if (in != null) try { in.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /**
+     * 把脚本带回来的统计写进账号（只覆盖真的取到的字段）。
+     * @return 是否写入了至少一项
+     */
+    public static boolean applyStats(Scripts.Out out, Model.Account acc) {
+        if (out == null || acc == null) return false;
+        boolean any = false;
+        if (!Double.isNaN(out.totalTokens)) { acc.statTotalTokens = (long) out.totalTokens; any = true; }
+        if (!Double.isNaN(out.inputTokens)) { acc.statInTokens = (long) out.inputTokens; any = true; }
+        if (!Double.isNaN(out.outputTokens)) { acc.statOutTokens = (long) out.outputTokens; any = true; }
+        if (!Double.isNaN(out.cacheTokens)) { acc.statCacheTokens = (long) out.cacheTokens; any = true; }
+        if (!Double.isNaN(out.requests)) { acc.statRequests = (long) out.requests; any = true; }
+        if (!Double.isNaN(out.totalCost)) { acc.statTotalCost = out.totalCost; any = true; }
+        if (!Double.isNaN(out.todayCost)) { acc.statTodayCost = out.todayCost; any = true; }
+        if (!Double.isNaN(out.avgLatencyMs)) { acc.statAvgLatency = out.avgLatencyMs; any = true; }
+        if (any) {
+            acc.statOk = true;
+            acc.statAt = System.currentTimeMillis();
+            acc.statError = "";
+            acc.statBy = STATS_TAG + (out.statSource == null || out.statSource.isEmpty()
+                    ? "" : " · " + out.statSource);
+        }
+        return any;
+    }
+
     /** 组装注入脚本：预置环境 → 捕获 console/异常 → 执行用户脚本 */
     private static String buildJs(Mode mode, String inputJson, String userScript) {
         StringBuilder sb = new StringBuilder();
@@ -201,6 +247,12 @@ public class ScriptRunner {
               .append("try{var o=JSON.parse(raw);x.status=o.status||0;x.responseText=JSON.stringify(o.data);}catch(e){x.responseText='';}")
               .append("x.readyState=4;if(x.onreadystatechange)x.onreadystatechange();if(x.onload)x.onload();};")
               .append("x.abort=function(){};};")
+              .append("try{var __t='").append(jsEscape(App.tokenOfPublic(inputJson))).append("';")
+              .append("window.httpGet=function(u,tk){var r=GwBridge.fetchSync('GET',u,String(tk||__t));")
+              .append("try{var o=JSON.parse(r);var d=o.data;return typeof d==='string'?d:JSON.stringify(d);}catch(e){return '';}};")
+              .append("window.httpPost=function(u,b,tk){var r=GwBridge.fetchSync('POST',u,String(b||''));")
+              .append("try{var o=JSON.parse(r);var d=o.data;return typeof d==='string'?d:JSON.stringify(d);}catch(e){return '';}};")
+              .append("}catch(e){}")
               .append("__log('[环境] 已预置站点登录态，fetch/XHR 由本机代发',false);");
         }
 

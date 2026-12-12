@@ -61,6 +61,26 @@ public class Scripts {
         public double quotaUsed = Double.NaN;
         public String keysJson = null;   // 非空则用它替换本次同步的密钥
         public String error = null;
+
+        // ---- v2.13：脚本可以把站点统计一起带回来（缺省 = NaN，不覆盖原值）----
+        public double totalTokens = Double.NaN;
+        public double inputTokens = Double.NaN;
+        public double outputTokens = Double.NaN;
+        public double cacheTokens = Double.NaN;
+        public double requests = Double.NaN;
+        public double totalCost = Double.NaN;
+        public double todayCost = Double.NaN;
+        public double avgLatencyMs = Double.NaN;
+        public String statSource = "";
+    }
+
+    /** 依次尝试多个键名，全都缺失时返回 NaN（表示「这次没给」，不要覆盖旧值） */
+    private static double pick(JSONObject o, String... keys) {
+        for (String k : keys) {
+            double v = SiteSync.num(o, k);
+            if (v >= 0) return v;
+        }
+        return Double.NaN;
     }
 
     /** 解析脚本返回值（容错：数组 = 密钥；对象 = 上面那些字段） */
@@ -78,6 +98,15 @@ public class Scripts {
             out.balance = SiteSync.num(o, "balance");
             out.quota = SiteSync.num(o, "quota");
             out.quotaUsed = SiteSync.num(o, "quotaUsed");
+            out.totalTokens = pick(o, "totalTokens", "total_tokens");
+            out.inputTokens = pick(o, "inputTokens", "total_input_tokens", "input_tokens");
+            out.outputTokens = pick(o, "outputTokens", "total_output_tokens", "output_tokens");
+            out.cacheTokens = pick(o, "cacheTokens", "total_cache_tokens", "cache_tokens");
+            out.requests = pick(o, "requests", "total_requests", "request_count");
+            out.totalCost = pick(o, "totalCost", "total_actual_cost", "total_cost");
+            out.todayCost = pick(o, "todayCost", "today_actual_cost", "today_cost");
+            out.avgLatencyMs = pick(o, "avgLatencyMs", "average_duration_ms", "avg_latency_ms", "avg_latency");
+            out.statSource = o.optString("source", "");
             if (o.optJSONArray("keys") != null) out.keysJson = o.optJSONArray("keys").toString();
         } catch (Exception e) {
             out.error = "脚本返回值不是合法 JSON";
