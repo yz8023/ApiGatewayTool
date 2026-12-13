@@ -23,6 +23,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.gw.app.ui.AccountKeys;
+import com.gw.app.ui.PingText;
+import com.gw.app.ui.SourceText;
 import com.gw.app.ui.DialogX;
 import com.gw.app.ui.GovView;
 import com.gw.app.ui.ImportSheet;
@@ -85,6 +87,7 @@ public class MainActivity extends Activity {
     private String expandedId = null;
     private boolean busy = false;
     private boolean autoSyncedOnce = false;
+    private long lastKeepAlive = 0;
 
     private static final int REQ_OPEN = 1001;
     private static final int REQ_SAVE = 1002;
@@ -135,6 +138,39 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putInt("page", page);
+    }
+
+    /**
+     * 常驻在线保活：把开了「常驻在线」、令牌快到期的账号静默续期。
+     * 每 10 分钟检查一次，只在 App 前台跑，不常驻后台、不耗电。
+     */
+    private void keepAlive() {
+        final long now = System.currentTimeMillis();
+        if (now - lastKeepAlive < 10 * 60 * 1000L) return;
+        lastKeepAlive = now;
+        for (final Model.Account a : new ArrayList<>(App.store.accounts)) {
+            if (!a.stayLoggedIn) continue;
+            if (a.email == null || a.email.trim().isEmpty()) continue;
+            if (a.password == null || a.password.isEmpty()) continue;
+            if (a.loggedIn() && now - a.tokenAt < Model.Account.TTL * 3 / 4) continue;
+            new Thread(() -> {
+                try {
+                    if (SiteSync.refresh(a) == null) SiteSync.login(a);
+                    App.saveAsync();
+                    ui.post(() -> { lastStructKey = null; render(); });
+                } catch (Exception e) {
+                    a.lastError = e.getMessage();
+                    App.saveAsync();
+                    ui.post(() -> { lastStructKey = null; render(); });
+                }
+            }, "keep-alive").start();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        keepAlive();
     }
 
     /** App 启动时对开启了「自动拉取」的账号静默同步一次（每次启动最多一次） */
@@ -546,6 +582,12 @@ public class MainActivity extends Activity {
     private final ModelList.Search mSearch = new ModelList.Search();
     private String openKeyId = null;      // 展开的密钥
     private String focusKeyId = null;     // 搜索跳转要滚到的密钥
+    /** 模型页勾选的密钥（空 = 没开勾选模式，一键测速全部全部密钥） */
+    public final java.util.LinkedHashSet<String> picked = new java.util.LinkedHashSet<>();
+    private boolean pickMode = false;     // 勾选模式（点卡片头勾选而不是展开）
+    private boolean sweeping = false;     // 正在「一键测速全部」
+    /** 账号页：是否展开「完整统计 / 余额走势」（默认收起，页面更清爽） */
+    private boolean accountsMore = false;
     private int scrollToList = -1;        // 渲染后滚动到该子项
 
     /** 点密钥 → 跳到模型页并自动展开、可一键测速 */
@@ -685,6 +727,164 @@ public class MainActivity extends Activity {
         if (mSearch.hitIndex >= mSearch.hits.size()) mSearch.hitIndex = 0;
     }
 
+    /** 批量测速控制条：一键测速全部 / 只测勾选的 / 全选 / 清空 */
+    private View sweepBar(final List<ModelList.Item> all) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(U.rr(U.CARD, 12, this));
+        box.setPadding(U.dp(this, 12), U.dp(this, 10), U.dp(this, 12), U.dp(this, 10));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        String t = sweeping ? "正在测速…" : "一键测速";
+        head.addView(U.bold(this, t, 12.5f, U.TEXT), new LinearLayout.LayoutParams(0, -2, 1f));
+        int withModels = 0;
+        for (ModelList.Item it : all) if (!ModelList.models(it.provider.id).isEmpty()) withModels++;
+        head.addView(U.tv(this, picked.size() > 0 ? "已勾选 " + picked.size() : withModels + " 个有模型",
+                10.5f, picked.size() > 0 ? U.PRIMARY : U.TEXT3));
+        box.addView(head);
+
+        TextView hint = U.tv(this, picked.isEmpty()
+                ? "点一下「全部测速」把所有密钥的所有模型跑一遍；也可以先勾选几条再只测它们"
+                : "只会测勾选的 " + picked.size() + " 条密钥，其他不动", 10.5f, U.TEXT3);
+        hint.setPadding(0, U.dp(this, 4), 0, 0);
+        box.addView(hint);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, U.dp(this, 9), 0, 0);
+        row.setWeightSum(3f);
+
+        TextView all3 = U.bold(this, sweeping ? "测速中…" : (picked.isEmpty() ? "全部测速" : "测勾选的"),
+                12f, U.onPrimary());
+        all3.setGravity(Gravity.CENTER);
+        all3.setBackground(U.rr(sweeping ? U.CARD2 : U.PRIMARY, 10, this));
+        all3.setTextColor(sweeping ? U.TEXT3 : U.onPrimary());
+        all3.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
+        all3.setClickable(!sweeping);
+        all3.setOnClickListener(v -> sweepModels(picked.isEmpty() ? null : new ArrayList<>(picked)));
+        row.addView(all3, new LinearLayout.LayoutParams(0, -2, 1.2f));
+
+        TextView selAll = U.tv(this, picked.isEmpty() ? "全选" : "清空", 11.5f, U.PRIMARY);
+        selAll.setGravity(Gravity.CENTER);
+        selAll.setBackground(U.rr(U.CARD2, 10, this));
+        selAll.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
+        selAll.setClickable(true);
+        selAll.setOnClickListener(v -> {
+            picked.clear();
+            if (pickMode && picked.isEmpty()) {
+                for (ModelList.Item it : all) picked.add(it.key.id);
+            }
+            pickMode = !picked.isEmpty();
+            lastStructKey = null;
+            render();
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, -2, 0.8f);
+        slp.leftMargin = U.dp(this, 8);
+        row.addView(selAll, slp);
+
+        TextView onlyBad = U.tv(this, "只测没测的", 11.5f, U.PRIMARY);
+        onlyBad.setGravity(Gravity.CENTER);
+        onlyBad.setBackground(U.rr(U.CARD2, 10, this));
+        onlyBad.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
+        onlyBad.setClickable(true);
+        onlyBad.setOnClickListener(v -> sweepModels(null, true));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, -2, 1f);
+        blp.leftMargin = U.dp(this, 8);
+        row.addView(onlyBad, blp);
+        box.addView(row);
+        return box;
+    }
+
+    /**
+     * 一键测速全部（或只测勾选的 / 只测没测过的）。
+     * 逐个密钥串行跑它的全部模型，实时更新卡片上的「测速中 3/12 · gpt-5.5」。
+     */
+    private void sweepModels(List<String> only) {
+        sweepModels(only, false);
+    }
+
+    private void sweepModels(final List<String> only, final boolean untestedOnly) {
+        if (sweeping) { U.toast(this, "正在测速中，稍等一下"); return; }
+        final List<ModelList.Item> targets = new ArrayList<>();
+        for (ModelList.Item it : ModelList.items()) {
+            if (only != null && !only.contains(it.key.id)) continue;
+            List<String> ms = ModelList.models(it.provider.id);
+            if (ms.isEmpty()) continue;
+            if (untestedOnly) {
+                List<String> rest = new ArrayList<>();
+                for (String m : ms) if (ModelList.pingOf(it.provider.id, m, it.key.id) == null) rest.add(m);
+                if (rest.isEmpty()) continue;
+            }
+            targets.add(it);
+        }
+        if (targets.isEmpty()) { U.toast(this, "没有可测的密钥（先拉取模型）"); return; }
+
+        sweeping = true;
+        lastStructKey = null;
+        render();
+        final int[] agg = {0, 0, 0, 0};   // ok / warn / bad / timeout
+        // 串行推进：一个密钥跑完再跑下一个
+        ui.post(() -> sweepNext(targets, 0, agg));
+    }
+
+    /** 串行推进：每个密钥跑完再跑下一个，避免把网关打满 */
+    private void sweepNext(final List<ModelList.Item> targets, final int index, final int[] agg) {
+        if (index >= targets.size()) {
+            sweeping = false;
+            App.saveAsync();
+            lastStructKey = null;
+            render();
+            U.toast(this, "全部测完：" + PingText.summary(agg[0], agg[1], agg[2], agg[3]));
+            return;
+        }
+        final ModelList.Item it = targets.get(index);
+        final List<String> ms = ModelList.models(it.provider.id);
+        it.key.sweepTotal = ms.size();
+        it.key.sweepDone = 0;
+        it.key.runningModel = "";
+        lastStructKey = null;
+        render();
+        Engine.testModels(App.store, it.provider, java.util.Collections.singletonList(it.key), ms,
+                App.store.settings, new Engine.Listener() {
+                    @Override public void onKey(Model.Key key) {}
+                    @Override public void onPing(Model.Ping ping) {
+                        it.key.sweepDone++;
+                        it.key.runningModel = ping.model == null ? "" : ping.model;
+                        if (ping.status == Model.Key.ST_OK) agg[0]++;
+                        else if (ping.status == Model.Key.ST_WARN) agg[1]++;
+                        else {
+                            agg[2]++;
+                            if (ping.reason != null && ping.reason.contains("超时")) agg[3]++;
+                        }
+                        App.saveAsync();
+                        lastStructKey = null;
+                        render();
+                    }
+                    @Override public void onProgress(int d, int t) {}
+                    @Override public void onFinish(Engine.Summary sum) {
+                        it.key.sweepTotal = 0;
+                        it.key.sweepDone = 0;
+                        it.key.runningModel = "";
+                        App.saveAsync();
+                        ui.postDelayed(() -> sweepNext(targets, index + 1, agg), 150);
+                    }
+                });
+    }
+
+    /** 测试用：立即重绘 */
+    public void renderNow() { render(); }
+
+    /** 测试用：展开账号页的「详细统计 / 余额走势」 */
+    public void showMoreStatsForTest() { accountsMore = true; lastStructKey = null; render(); }
+
+    /** 测试用：清空勾选并退出勾选模式 */
+    public void clearPickedForTest() { picked.clear(); pickMode = false; lastStructKey = null; render(); }
+
+    /** 测试用：切换页面（0 密钥 / 2 模型 / 4 账号 / 3 设置） */
+    public void setPageForTest(int p) { setPage(p); }
+
     /** 模型页整体重绘 */
     private void fillModelsPage() {
         List<ModelList.Item> all = ModelList.items();
@@ -724,15 +924,25 @@ public class MainActivity extends Activity {
             return;
         }
 
+        // ---------- 批量测速控制条：一键测速全部 / 勾选测 ----------
+        list.addView(sweepBar(all), hpad(0, 4, 0, 6));
+
         int idx = 0;
         for (final ModelList.Item it : list2) {
             final boolean open = it.key.id.equals(openKeyId);
             final boolean isHit = list2.size() != all.size() || (mSearch.q != null && !mSearch.q.isEmpty());
+            final boolean checked = picked.contains(it.key.id);
             View row = ModelList.row(this, it, open, mSearch.q, isHit, v -> {
                 openKeyId = it.key.id.equals(openKeyId) ? null : it.key.id;
                 lastStructKey = null;
                 render();
-            }, v -> testModelsForKey(it.provider, it.key, ModelList.models(it.provider.id)));
+            }, v -> testModelsForKey(it.provider, it.key, ModelList.models(it.provider.id)),
+                    checked, v -> {
+                if (checked) picked.remove(it.key.id); else picked.add(it.key.id);
+                pickMode = true;
+                lastStructKey = null;
+                render();
+            });
             if (it.key.id.equals(focusKeyId)) {
                 scrollToList = idx;
                 focusKeyId = null;
@@ -1743,13 +1953,16 @@ public class MainActivity extends Activity {
         View lowBanner = lowBalanceBanner();
         if (lowBanner != null) list.addView(lowBanner, U.lpm(this, -1, -2, 8));
 
-        LinearLayout intro = U.group(this);
-        intro.setPadding(U.dp(this, 16), U.dp(this, 14), U.dp(this, 16), U.dp(this, 14));
-        intro.addView(U.bold(this, "登录站点，自动抓取密钥", 13.5f, U.TEXT));
-        intro.addView(U.tv(this, "填一次账号密码，App 会登录站点拉取该账号下的全部密钥（含备注、分组、启用状态），"
-                + "以后点「同步」就能拿到最新列表，不用再手动复制粘贴。同一站点可以挂多个账号，互不覆盖。",
-                11.5f, U.TEXT3), hpad(0, 6, 0, 0));
-        list.addView(intro, U.lpm(this, -1, -2, 4));
+        // 有账号时不再用大段说明占版面，只在第一次（没账号）时讲清楚
+        if (App.store.accounts.isEmpty()) {
+            LinearLayout intro = U.group(this);
+            intro.setPadding(U.dp(this, 16), U.dp(this, 14), U.dp(this, 16), U.dp(this, 14));
+            intro.addView(U.bold(this, "登录站点，自动抓取密钥", 13.5f, U.TEXT));
+            intro.addView(U.tv(this, "填一次账号密码，App 会登录站点拉取该账号下的全部密钥（含备注、分组、启用状态），"
+                    + "以后点「同步」就能拿到最新列表，不用再手动复制粘贴。同一站点可以挂多个账号，互不覆盖。",
+                    11.5f, U.TEXT3), hpad(0, 6, 0, 0));
+            list.addView(intro, U.lpm(this, -1, -2, 4));
+        }
 
         if (App.store.accounts.isEmpty()) {
             LinearLayout empty = U.group(this);
@@ -1772,9 +1985,12 @@ public class MainActivity extends Activity {
             return;
         }
 
-        list.addView(accountsOverview(), U.lpm(this, -1, -2, 10));
-        list.addView(balanceCard(), U.lpm(this, -1, -2, 8));
+        list.addView(accountsDigest(), U.lpm(this, -1, -2, 10));
         list.addView(pullAllRow(), U.lpm(this, -1, -2, 8));
+        if (accountsMore) {
+            list.addView(accountsOverview(), U.lpm(this, -1, -2, 8));
+            list.addView(balanceCard(), U.lpm(this, -1, -2, 8));
+        }
 
         // 站点分类：同一站点的账号归在一起（站点标题 + 该类统计 + 账号卡片）
         LinkedHashMap<String, List<Model.Account>> bySite = new LinkedHashMap<>();
@@ -2053,6 +2269,88 @@ public class MainActivity extends Activity {
         return box;
     }
 
+    /**
+     * 账号页顶部的「一眼看懂」摘要：余额合计 / 在线账号 / 可用密钥 + 一行提醒。
+     * 完整统计与走势图收进「更多统计」，默认收起，避免一进页面就是一堵数字墙。
+     */
+    private View accountsDigest() {
+        Total t = totals();
+        double bal = App.store.totalBalance();
+        int withBal = 0;
+        int stayOn = 0;
+        for (Model.Account a : App.store.accounts) {
+            if (a.balance >= 0) withBal++;
+            if (a.stayLoggedIn) stayOn++;
+        }
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(U.rr(U.CARD, 14, this));
+        box.setPadding(U.dp(this, 14), U.dp(this, 13), U.dp(this, 14), U.dp(this, 13));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout money = new LinearLayout(this);
+        money.setOrientation(LinearLayout.VERTICAL);
+        money.addView(U.tv(this, "余额合计", 10.5f, U.TEXT3));
+        money.addView(U.bold(this, withBal == 0 ? "—" : money(bal), 22f,
+                withBal == 0 ? U.TEXT3 : U.OK), hpad(0, 2, 0, 0));
+        top.addView(money, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        LinearLayout pills = new LinearLayout(this);
+        pills.setOrientation(LinearLayout.VERTICAL);
+        pills.setGravity(Gravity.END);
+        pills.addView(pill(t.accOk + "/" + t.accTotal + " 在线",
+                t.accOk == t.accTotal && t.accTotal > 0 ? U.OK : U.WARN));
+        pills.addView(pill(t.keyOk + "/" + t.keyTotal + " 密钥可用",
+                t.keyOk > 0 ? U.PRIMARY : U.BAD), hpad(0, 5, 0, 0));
+        top.addView(pills);
+        box.addView(top);
+
+        // 一句话结论：常驻登录是否全开 / 是否有同步失败
+        String bad = "";
+        for (Model.Account a : App.store.accounts) {
+            if (a.lastError != null && !a.lastError.isEmpty()) { bad = a.lastError; break; }
+        }
+        String line;
+        int color = U.TEXT3;
+        if (!bad.isEmpty()) {
+            line = "有账号同步失败：" + (bad.length() > 26 ? bad.substring(0, 26) + "…" : bad);
+            color = U.BAD;
+        } else if (stayOn == App.store.accounts.size()) {
+            line = "全部 " + stayOn + " 个账号常驻在线 · 令牌到期自动续，不用重新登录";
+            color = U.OK;
+        } else {
+            line = (App.store.accounts.size() - stayOn) + " 个账号未开常驻登录 · 令牌过期会掉线";
+            color = U.WARN;
+        }
+        TextView l = U.tv(this, line, 10.5f, color);
+        l.setMaxLines(2);
+        l.setPadding(0, U.dp(this, 9), 0, 0);
+        box.addView(l);
+
+        TextView more = U.tv(this, accountsMore ? "收起详细统计 ‹" : "查看详细统计 / 余额走势 ›", 11f, U.PRIMARY);
+        more.setPadding(0, U.dp(this, 8), 0, 0);
+        more.setClickable(true);
+        more.setOnClickListener(v -> {
+            accountsMore = !accountsMore;
+            lastStructKey = null;
+            render();
+        });
+        box.addView(more);
+        return box;
+    }
+
+    /** 小胶囊标签 */
+    private TextView pill(String text, int color) {
+        TextView t = U.tv(this, text, 10.5f, color);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(U.rr(U.ACCENT2, 8, this));
+        t.setPadding(U.dp(this, 9), U.dp(this, 4), U.dp(this, 9), U.dp(this, 4));
+        return t;
+    }
+
     /** 账号页顶部「总数据统计」 */
     private View accountsOverview() {
         Total t = totals();
@@ -2293,13 +2591,30 @@ public class MainActivity extends Activity {
             bal.setMaxLines(1);
             bal.setGravity(Gravity.END);
             side.addView(bal);
-            TextView kline = U.tv(this, kOk + "/" + kTotal + " 可用" + (in ? "" : " · 未登录"),
-                    10.5f, in ? U.TEXT3 : U.TEXT3);
-            kline.setMaxLines(1);
-            kline.setGravity(Gravity.END);
-            side.addView(kline, hpad(0, 2, 0, 0));
+            // 常驻在线状态一眼可见：绿点 + 「在线 / 掉线」
+            LinearLayout stateRow = new LinearLayout(this);
+            stateRow.setOrientation(LinearLayout.HORIZONTAL);
+            stateRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+            View dot = new View(this);
+            android.graphics.drawable.GradientDrawable dg = new android.graphics.drawable.GradientDrawable();
+            dg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            dg.setColor(in ? U.OK : (a.stayLoggedIn ? U.WARN : U.TEXT3));
+            dot.setBackground(dg);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(U.dp(this, 6), U.dp(this, 6));
+            dlp.rightMargin = U.dp(this, 4);
+            stateRow.addView(dot, dlp);
+            stateRow.addView(U.tv(this, in ? (a.stayLoggedIn ? "常驻在线" : "已登录") : (a.stayLoggedIn ? "掉线" : "未登录"),
+                    10f, in ? U.OK : (a.stayLoggedIn ? U.WARN : U.TEXT3)));
+            side.addView(stateRow, hpad(0, 2, 0, 0));
+            if (kTotal > 0) {
+                TextView kline = U.tv(this, kOk + "/" + kTotal + " 密钥可用", 10f, U.TEXT3);
+                kline.setMaxLines(1);
+                kline.setGravity(Gravity.END);
+                side.addView(kline, hpad(0, 2, 0, 0));
+            }
         } else {
-            TextView badge = U.tv(this, in ? "已登录" : "未登录", 11.5f, in ? U.OK : U.TEXT3);
+            TextView badge = U.tv(this, in ? (a.stayLoggedIn ? "常驻在线" : "已登录") : "未登录",
+                    11.5f, in ? U.OK : U.TEXT3);
             badge.setMaxLines(1);
             badge.setGravity(Gravity.END);
             side.addView(badge);
@@ -2377,6 +2692,22 @@ public class MainActivity extends Activity {
         }), new LinearLayout.LayoutParams(U.dp(this, 104), ViewGroup.LayoutParams.WRAP_CONTENT));
         card.addView(noteRow);
 
+        // ---------- 常驻登录开关（用户要的：账号一直在线，不下线） ----------
+        LinearLayout stayRow = U.group(this);
+        stayRow.setPadding(0, U.dp(this, 12), 0, 0);
+        stayRow.addView(prefRowWithSub("常驻在线（不掉登录）",
+                a.stayLoggedIn
+                        ? "令牌到期自动静默续期，App 一直保持登录；不会弹「还剩几分钟」"
+                        : "已关闭：令牌过期后需要手动点同步才会重新登录",
+                a.stayLoggedIn, (row, on) -> {
+                    a.stayLoggedIn = on;
+                    App.saveAsync();
+                    lastStructKey = null;
+                    render();
+                    U.toast(this, on ? "已开启常驻在线：账号不会掉线" : "已关闭常驻在线");
+                }));
+        card.addView(stayRow);
+
         // ---------- 自动拉取开关 ----------
         LinearLayout autoRow = U.group(this);
         autoRow.setPadding(0, U.dp(this, 12), 0, 0);
@@ -2425,6 +2756,7 @@ public class MainActivity extends Activity {
         card.addView(statOps);
 
         // ---------- 该账号自己的密钥（与密钥页分开） ----------
+        card.addView(sectionLabel("这个账号的密钥"), hpad(0, 16, 0, 0));
         List<Model.Key> ownKeys = pid.isEmpty()
                 ? new java.util.ArrayList<>() : App.store.keysOf(pid);
         LinearLayout keyHead = new LinearLayout(this);
@@ -2435,7 +2767,7 @@ public class MainActivity extends Activity {
         TextView kc = U.tv(this, ownKeys.size() + " 个 · 与密钥页分开", 10f, U.TEXT3);
         kc.setMaxLines(1);
         keyHead.addView(kc);
-        card.addView(keyHead, hpad(0, 14, 0, 6));
+        card.addView(keyHead, hpad(0, 6, 0, 6));
         card.addView(accountKeyList(a, pid, ownKeys));
 
         // ---------- 每日签到（按账号开关） ----------
@@ -2530,6 +2862,7 @@ public class MainActivity extends Activity {
         }
 
         // ---------- 配置（就地编辑） ----------
+        card.addView(sectionLabel("登录信息"), hpad(0, 16, 0, 0));
         final EditText edSite = DialogX.field(this, "站点地址", a.origin(), false);
         final EditText edMail = DialogX.field(this, "登录邮箱", a.email, false);
         final EditText edPass = DialogX.password(this, "登录密码", a.password);
@@ -2596,6 +2929,7 @@ public class MainActivity extends Activity {
         card.addView(statusLine(line, lineColor));
 
         // ---------- 操作 ----------
+        card.addView(sectionLabel("操作"), hpad(0, 16, 0, 0));
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
         row1.setPadding(0, U.dp(this, 10), 0, 0);
@@ -2800,6 +3134,17 @@ public class MainActivity extends Activity {
         lp.bottomMargin = U.dp(this, 5);
         t.setLayoutParams(lp);
         return t;
+    }
+
+    /** 展开区里的分区标题（带一条细分隔感，让长卡片有层次） */
+    private View sectionLabel(String text) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView t = U.tv(this, text, 10.5f, U.TEXT3);
+        t.setLetterSpacing(0.08f);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(t);
+        return box;
     }
 
     private View statusLine(String text, int color) {

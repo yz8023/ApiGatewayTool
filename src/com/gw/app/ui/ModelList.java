@@ -39,6 +39,10 @@ public class ModelList {
         public Model.Key key;
         public boolean fromAccount;   // true = 账号页同步来的
         public String host;           // 站点域名，用来展示「来源」
+        /** 来源标签：手动 / 账号备注 / 邮箱前缀 */
+        public String source = "手动";
+        /** 来源账号（手动导入为 null） */
+        public Model.Account account;
     }
 
     /** 搜索状态（由 MainActivity 持有，保证输入时不丢） */
@@ -65,6 +69,8 @@ public class ModelList {
                 it.fromAccount = acc;
                 it.host = p.url == null ? "" : p.url.replaceFirst("^https?://", "")
                         .replaceFirst("/.*$", "");
+                it.account = acc && p.accountId != null ? App.store.account(p.accountId) : null;
+                it.source = it.fromAccount ? SourceText.accountName(it.account) : "手动";
                 out.add(it);
             }
         }
@@ -269,6 +275,16 @@ public class ModelList {
                            final String q, final boolean isCurrentHit,
                            final View.OnClickListener onToggle,
                            final View.OnClickListener onTest) {
+        return row(act, it, open, q, isCurrentHit, onToggle, onTest, false, null);
+    }
+
+    /** 带勾选的版本：checked = 已选中，onSelect = 点勾选框（null 时不出勾选框） */
+    public static View row(final Activity act, final Item it, final boolean open,
+                           final String q, final boolean isCurrentHit,
+                           final View.OnClickListener onToggle,
+                           final View.OnClickListener onTest,
+                           final boolean checked,
+                           final View.OnClickListener onSelect) {
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundResource(open ? R.drawable.bg_card_open : R.drawable.bg_card);
@@ -279,6 +295,22 @@ public class ModelList {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setClickable(true);
         head.setOnClickListener(onToggle);
+
+        if (onSelect != null) {
+            // 自绘勾选框（不用系统 CheckBox，保持 Material 观感）
+            TextView box = U.tv(act, checked ? "\u2713" : "", 12f,
+                    checked ? U.onPrimary() : U.TEXT3);
+            box.setGravity(Gravity.CENTER);
+            box.setTypeface(Typeface.DEFAULT_BOLD);
+            box.setBackground(U.rr(checked ? U.PRIMARY : U.CARD2, 7,
+                    checked ? U.PRIMARY : U.STROKE, act));
+            box.setClickable(true);
+            box.setContentDescription(checked ? "取消选择" : "选择这条密钥");
+            box.setOnClickListener(onSelect);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(U.dp(act, 24), U.dp(act, 24));
+            blp.rightMargin = U.dp(act, 9);
+            head.addView(box, blp);
+        }
 
         View dot = new View(act);
         android.graphics.drawable.GradientDrawable dg = new android.graphics.drawable.GradientDrawable();
@@ -295,34 +327,58 @@ public class ModelList {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         head.addView(mid, mlp);
 
+        LinearLayout nameRow = new LinearLayout(act);
+        nameRow.setOrientation(LinearLayout.HORIZONTAL);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = U.bold(act, "", 12.5f, it.key.enabled ? U.TEXT : U.TEXT3);
         name.setMaxLines(1);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setText(highlight(label(it), q, U.ACCENT2, U.TEXT));
-        mid.addView(name);
+        nameRow.addView(name, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        mid.addView(nameRow);
 
-        // 第二行：密钥掩码 · 来源站点 · 分组（分组是「显示」，不再是归类维度）
+        // 第二行：来源 chip + 站点（不再重复密钥掩码，标题就是备注或掩码）
+        LinearLayout subRow = new LinearLayout(act);
+        subRow.setOrientation(LinearLayout.HORIZONTAL);
+        subRow.setGravity(Gravity.CENTER_VERTICAL);
+        subRow.setPadding(0, U.dp(act, 3), 0, 0);
+        TextView from = U.tv(act, it.fromAccount ? "来自 " + it.source : "手动导入", 9.5f,
+                it.fromAccount ? U.PRIMARY : U.TEXT3);
+        from.setMaxLines(1);
+        from.setMaxWidth(U.dp(act, 120));
+        from.setEllipsize(TextUtils.TruncateAt.END);
+        from.setBackground(U.rr(it.fromAccount ? U.ACCENT2 : U.CARD2, 7, act));
+        from.setPadding(U.dp(act, 6), U.dp(act, 2), U.dp(act, 6), U.dp(act, 2));
+        subRow.addView(from);
         StringBuilder sub = new StringBuilder();
-        sub.append(it.key.shortValue());
-        if (it.host != null && !it.host.isEmpty()) sub.append(" · ").append(it.host);
-        if (it.fromAccount) sub.append(" · 账号");
+        if (it.host != null && !it.host.isEmpty()) sub.append(it.host);
         if (it.key.groupName != null && !it.key.groupName.isEmpty()) {
-            sub.append(" · ").append(it.key.groupName);
+            if (sub.length() > 0) sub.append(" · ");
+            sub.append(it.key.groupName);
         }
-        TextView subTv = U.tv(act, "", 10.5f, U.TEXT3);
-        subTv.setMaxLines(1);
-        subTv.setEllipsize(TextUtils.TruncateAt.END);
-        subTv.setText(highlight(sub.toString(), q, U.ACCENT2, U.TEXT2));
-        mid.addView(subTv, U.lpm(act, -1, -2, 2));
+        if (sub.length() > 0) {
+            TextView subTv = U.tv(act, "", 10f, U.TEXT3);
+            subTv.setMaxLines(1);
+            subTv.setEllipsize(TextUtils.TruncateAt.END);
+            subTv.setText(highlight(sub.toString(), q, U.ACCENT2, U.TEXT2));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            slp.leftMargin = U.dp(act, 6);
+            subRow.addView(subTv, slp);
+        }
+        mid.addView(subRow);
 
         // 右侧：延迟 / 模型数 / 展开箭头
         TextView lat = U.tv(act, it.key.latency > 0 ? U.fmtMs(it.key.latency) : "",
                 10.5f, U.TEXT2);
         head.addView(lat);
 
-        TextView modelsTag = U.tv(act, models(it.provider.id).size() + " 模型", 10.5f,
+        int mc = models(it.provider.id).size();
+        TextView modelsTag = U.tv(act, mc == 0 ? "无模型" : mc + " 模型", 10f,
                 isCurrentHit ? U.PRIMARY : U.TEXT3);
-        modelsTag.setPadding(U.dp(act, 8), 0, 0, 0);
+        modelsTag.setMaxLines(1);
+        modelsTag.setPadding(U.dp(act, 6), 0, 0, 0);
         head.addView(modelsTag);
 
         ImageView arrow = new ImageView(act);
@@ -336,7 +392,27 @@ public class ModelList {
 
         if (!open) return card;
 
-        // ---------- 展开：拉取模型 / 检测密钥 / 一键测速 ----------
+        // ---------- 展开：来源 / 批量测速进度 ----------
+        LinearLayout meta = new LinearLayout(act);
+        meta.setOrientation(LinearLayout.HORIZONTAL);
+        meta.setGravity(Gravity.CENTER_VERTICAL);
+        meta.setPadding(0, U.dp(act, 8), 0, 0);
+        TextView srcLine = U.tv(act, SourceText.full(it.key, it.host), 10f, U.TEXT3);
+        srcLine.setMaxLines(1);
+        srcLine.setEllipsize(TextUtils.TruncateAt.END);
+        meta.addView(srcLine, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        boolean sweeping = it.key.sweepTotal > 0;
+        if (sweeping) {
+            TextView prog = U.tv(act, "测速中 " + it.key.sweepDone + "/" + it.key.sweepTotal
+                    + (it.key.runningModel == null || it.key.runningModel.isEmpty()
+                       ? "" : " · " + it.key.runningModel), 10f, U.PRIMARY);
+            prog.setMaxLines(1);
+            prog.setEllipsize(TextUtils.TruncateAt.END);
+            meta.addView(prog);
+        }
+        card.addView(meta);
+
         LinearLayout tools = new LinearLayout(act);
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setPadding(0, U.dp(act, 9), 0, U.dp(act, 4));
@@ -448,18 +524,21 @@ public class ModelList {
         return t;
     }
 
-    /** 模型行：点一下就测速；命中标亮 */
+    /** 模型行：点一下就测速；命中标亮；失败时直接写出原因 */
     private static View modelRow(final Activity act, final Item it, final String m, String q) {
+        LinearLayout wrap = new LinearLayout(act);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackground(U.rr(U.CARD2, 8, act));
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-1, -2);
+        wlp.topMargin = U.dp(act, 4);
+        wrap.setLayoutParams(wlp);
+
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(U.dp(act, 6), U.dp(act, 8), U.dp(act, 6), U.dp(act, 8));
-        row.setBackground(U.rr(U.CARD2, 8, act));
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-        rlp.topMargin = U.dp(act, 4);
-        row.setLayoutParams(rlp);
+        row.setPadding(U.dp(act, 8), U.dp(act, 8), U.dp(act, 8), U.dp(act, 8));
         row.setClickable(true);
-        row.setOnClickListener(v -> {
+        wrap.setOnClickListener(v -> {
             if (act instanceof MainActivity) ((MainActivity) act).testOneModel(it, m);
         });
 
@@ -478,10 +557,27 @@ public class ModelList {
             lat.setPadding(U.dp(act, 6), 0, U.dp(act, 6), 0);
             row.addView(lat);
         }
-        TextView st = U.tv(act, pg == null ? "点一下测" : U.statusText(pg.status), 10f,
-                pg == null ? U.TEXT3 : U.statusColor(pg.status));
+        boolean running = it.key.runningModel != null && it.key.runningModel.equals(m);
+        String stText = running ? "测试中…"
+                : (pg == null ? "点一下测" : PingText.shortReason(pg));
+        TextView st = U.tv(act, stText, 10f,
+                running ? U.PRIMARY : (pg == null ? U.TEXT3 : U.statusColor(pg.status)));
+        st.setMaxLines(1);
         row.addView(st);
-        return row;
+        wrap.addView(row);
+
+        // 失败原因单独一行：用户要的「显示具体原因」，不点开也能看见
+        if (pg != null && pg.status != Model.Key.ST_OK) {
+            String detail = PingText.detail(pg);
+            if (!detail.isEmpty()) {
+                TextView why = U.tv(act, detail, 9.5f, U.TEXT3);
+                why.setMaxLines(2);
+                why.setEllipsize(TextUtils.TruncateAt.END);
+                why.setPadding(U.dp(act, 8), 0, U.dp(act, 8), U.dp(act, 7));
+                wrap.addView(why);
+            }
+        }
+        return wrap;
     }
 
     /** 找一个密钥在某模型上的测速结果（优先本密钥，其次该网关任意结果） */

@@ -73,6 +73,8 @@ public class SiteSync {
         }
         acc.token = token;
         acc.tokenAt = System.currentTimeMillis();
+        String rt = data.optString("refresh_token", "");
+        if (!rt.isEmpty()) acc.refreshToken = rt;
         acc.lastError = "";
         return token;
     }
@@ -85,12 +87,38 @@ public class SiteSync {
 
     private static String ensureToken(Model.Account acc) throws Exception {
         boolean stale = !acc.loggedIn();
-        if (stale) {
-            if (acc.password == null || acc.password.isEmpty())
-                throw new Exception("请先填写这个账号的登录密码");
-            return login(acc);
+        if (!stale) return acc.token;
+
+        // 常驻登录：先试 refresh（不消耗密码、也不触发风控），失败再回退密码登录
+        if (acc.stayLoggedIn && acc.token != null && !acc.token.isEmpty()) {
+            try {
+                String t = refresh(acc);
+                if (t != null && !t.isEmpty()) return t;
+            } catch (Exception ignored) {}
         }
-        return acc.token;
+        if (acc.password == null || acc.password.isEmpty())
+            throw new Exception("请先填写这个账号的登录密码");
+        return login(acc);
+    }
+
+    /**
+     * 用 refresh_token 静默续期（常驻登录的核心）。
+     * 站点支持就续，不支持返回 null，由调用方回退密码登录。
+     */
+    public static String refresh(Model.Account acc) throws Exception {
+        String body = "{\"refresh_token\":\"" + (acc.refreshToken == null ? "" : acc.refreshToken) + "\"}";
+        if (acc.refreshToken == null || acc.refreshToken.isEmpty()) return null;
+        Net.Res r = Net.send(acc.origin() + "/api/v1/auth/refresh", "POST", body, acc.token, 20);
+        JSONObject o = parseObj(r.body);
+        if (o == null) return null;
+        JSONObject data = o.optJSONObject("data");
+        String t = data == null ? "" : data.optString("access_token", "");
+        if (t.isEmpty()) return null;
+        acc.token = t;
+        acc.tokenAt = System.currentTimeMillis();
+        String rt = data.optString("refresh_token", "");
+        if (!rt.isEmpty()) acc.refreshToken = rt;
+        return t;
     }
 
     /* ==================== 拉取密钥 ==================== */

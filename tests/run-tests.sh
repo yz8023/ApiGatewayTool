@@ -32,6 +32,6 @@ javac --release 8 -nowarn -encoding UTF-8 \
   "$PROJ/src/com/gw/app/Exporter.java" "$PROJ/src/com/gw/app/SiteSync.java" \
   "$PROJ/src/com/gw/app/BuildConfig.java" "$PROJ/src/com/gw/app/Net.java" \
   "$PROJ/src/com/gw/app/Scripts.java" "$PROJ/src/com/gw/app/Fmt.java" \
-  "$PROJ/src/com/gw/app/FmtExt.java" "$PROJ/src/com/gw/app/ui/Palette.java" "$PROJ/src/com/gw/app/ui/GovLogic.java" "$PROJ/src/com/gw/app/ui/MetricsHelper.java"
+  "$PROJ/src/com/gw/app/FmtExt.java" "$PROJ/src/com/gw/app/ui/Palette.java" "$PROJ/src/com/gw/app/ui/GovLogic.java" "$PROJ/src/com/gw/app/ui/PingText.java" "$PROJ/src/com/gw/app/ui/SourceText.java" "$PROJ/src/com/gw/app/ui/MetricsHelper.java"
 
 java -Dfile.encoding=UTF-8 -cp "$TMP/out:$JSON_JAR:$PROJ/libs/okhttp-3.14.9.jar:$PROJ/libs/okio-1.17.2.jar" com.gw.app.CoreTests

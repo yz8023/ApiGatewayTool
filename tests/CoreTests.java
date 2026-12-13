@@ -909,6 +909,77 @@ public class CoreTests {
                 "level=" + tf.level + " len=" + tf.title.length());
         ok("健康评分偏高", com.gw.app.ui.GovLogic.healthScore() >= 70,
                 "" + com.gw.app.ui.GovLogic.healthScore());
+
+        // ===== v2.18：测速失败原因文案 =====
+        Model.Ping pg = new Model.Ping();
+        pg.status = Model.Key.ST_BAD;
+
+        pg.reason = "鉴权失败 (401)invalid key";
+        eq("401 → 密钥无效", com.gw.app.ui.PingText.shortReason(pg), "密钥无效");
+        ok("401 给出下一步建议", com.gw.app.ui.PingText.hint(pg).contains("被删"), "");
+
+        pg.reason = "超时 >30s";
+        eq("超时被识别", com.gw.app.ui.PingText.shortReason(pg), "超时");
+        ok("超时建议稍后重试", com.gw.app.ui.PingText.hint(pg).contains("稍后"), "");
+
+        pg.reason = "限流/额度不足 (429)";
+        eq("429 → 限流", com.gw.app.ui.PingText.shortReason(pg), "限流");
+
+        pg.reason = "模型不存在/不可用 (404)";
+        eq("404 模型 → 模型不可用", com.gw.app.ui.PingText.shortReason(pg), "模型不可用");
+        ok("模型不可用建议重新拉取", com.gw.app.ui.PingText.hint(pg).contains("拉取"), "");
+
+        pg.reason = "上游错误 502bad gateway";
+        eq("502 → 上游故障", com.gw.app.ui.PingText.shortReason(pg), "上游故障");
+
+        pg.status = Model.Key.ST_OK;
+        pg.reason = "";
+        eq("成功显示可用", com.gw.app.ui.PingText.shortReason(pg), "可用");
+        eq("成功没有建议", com.gw.app.ui.PingText.hint(pg), "");
+
+        Model.Ping d2 = new Model.Ping();
+        d2.status = Model.Key.ST_BAD;
+        d2.reason = "超时 >30s";
+        d2.http = 0;
+        ok("详情含原因与建议", com.gw.app.ui.PingText.detail(d2).contains("超时"), "");
+        ok("总结能分类计数", com.gw.app.ui.PingText.summary(3, 1, 2, 1).contains("失败 2"), "");
+
+        // ===== v2.18：模型页来源标注 =====
+        App.store.providers.clear();
+        App.store.keys.clear();
+        App.store.accounts.clear();
+        Model.Provider mp = new Model.Provider("man1", "手工网关", "https://a.example/v1");
+        App.store.providers.add(mp);
+        Model.Key mk3 = new Model.Key("kman", "man1", "sk-manual");
+        App.store.keys.add(mk3);
+        eq("手动密钥来源是「手动」", com.gw.app.ui.SourceText.label(mk3), "手动");
+        ok("手动来源不是账号", !com.gw.app.ui.SourceText.fromAccount(mk3), "");
+
+        Model.Account aa2 = new Model.Account("acc1", "https://site.example", "bob@x.com");
+        aa2.note = "主力号";
+        App.store.accounts.add(aa2);
+        Model.Provider ap = new Model.Provider("aut1", "站点网关", "https://site.example/v1");
+        ap.accountId = "acc1";
+        App.store.providers.add(ap);
+        Model.Key ak = new Model.Key("kacc", "aut1", "sk-account");
+        App.store.keys.add(ak);
+        eq("账号密钥显示账号备注", com.gw.app.ui.SourceText.label(ak), "主力号");
+        ok("账号密钥标为来自账号", com.gw.app.ui.SourceText.fromAccount(ak), "");
+        ok("来源描述含备注与站点", com.gw.app.ui.SourceText.full(ak, "site.example").contains("主力号")
+                && com.gw.app.ui.SourceText.full(ak, "site.example").contains("site.example"), "");
+
+        // 没有备注时回退邮箱前缀
+        aa2.note = "";
+        eq("无备注时用邮箱前缀", com.gw.app.ui.SourceText.label(ak), "bob");
+
+        // ===== v2.18：常驻在线存档 =====
+        Model.Account sa = new Model.Account("s1", "https://s.example", "c@d.com");
+        ok("常驻在线默认开启", sa.stayLoggedIn, "");
+        sa.refreshToken = "rt-123";
+        sa.stayLoggedIn = false;
+        Model.Account saBack = Model.Account.from(sa.toJson());
+        ok("常驻开关能存档", !saBack.stayLoggedIn, "");
+        eq("refresh_token 能存档", saBack.refreshToken, "rt-123");
         com.gw.app.ui.Palette.apply(false, 0);
 
         // 外观设置存档往返

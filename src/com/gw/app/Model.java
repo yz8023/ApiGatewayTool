@@ -66,6 +66,13 @@ public class Model {
         public long scriptAt = 0;
         /** 应用启动 / 打开时自动拉取同步（只对这一���账号生效） */
         public boolean autoSync = true;
+        /**
+         * 常驻登录（默认开）：令牌过期就用本机密码静默续上，App 在跑就一直保持在线，
+         * 不需要「还剩几分钟」也不会掉登录。关掉后只在手动同步时登录。
+         */
+        public boolean stayLoggedIn = true;
+        /** 站点下发的 refresh_token（用于静默续期，没有就回退密码登录） */
+        public String refreshToken = "";
         /** 站点余额（USD），-1 表示站点没返回 */
         public double balance = -1;
         /** 账户总额度与已用（部分站点有），-1 表示没有 */
@@ -158,6 +165,8 @@ public class Model {
                 o.put("scriptStatus", scriptStatus == null ? "" : scriptStatus);
                 o.put("scriptAt", scriptAt);
                 o.put("autoSync", autoSync);
+                o.put("stayLoggedIn", stayLoggedIn);
+                o.put("refreshToken", refreshToken == null ? "" : refreshToken);
                 o.put("expanded", expanded);
                 o.put("balance", balance);
                 o.put("quotaLimit", quotaLimit);
@@ -209,6 +218,8 @@ public class Model {
             a.scriptStatus = o.optString("scriptStatus", "");
             a.scriptAt = o.optLong("scriptAt", 0);
             a.autoSync = o.optBoolean("autoSync", true);
+            a.stayLoggedIn = o.optBoolean("stayLoggedIn", true);
+            a.refreshToken = o.optString("refreshToken", "");
             a.expanded = o.optBoolean("expanded", false);
             a.balance = o.optDouble("balance", -1);
             a.quotaLimit = o.optDouble("quotaLimit", -1);
@@ -391,6 +402,11 @@ public class Model {
         public static final int ST_WARN = 2;  // 可用但受限(额度/限流)
         public static final int ST_BAD = 3;
         public static final int ST_RUNNING = 4;
+
+        /** 这个密钥正在被「一键测速全部」跑到哪个模型（空 = 没在跑） */
+        public transient String runningModel = "";
+        /** 这一轮批量测速里，已经测完 / 一共要测多少个模型 */
+        public transient int sweepDone = 0, sweepTotal = 0;
 
         public Key() {}
 
