@@ -93,6 +93,7 @@ public class MainActivity extends Activity {
     private static final int REQ_SAVE = 1002;
     private static final int REQ_SCRIPT = 1003;
     private static final int REQ_STAT_SCRIPT = 1004;
+    private static final int REQ_RESTORE = 1005;
     /** 正在等待「统计脚本」文件的账号 */
     private Model.Account pendingStatsAccount = null;
     /** 从文件导入脚本时的目标账号（null = 共用脚本） */
@@ -477,6 +478,20 @@ public class MainActivity extends Activity {
             }
             return;
         }
+        if (req == REQ_RESTORE) {
+            try {
+                java.io.InputStream in = getContentResolver().openInputStream(data.getData());
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                in.close();
+                restoreFromJson(bo.toString("UTF-8"));
+            } catch (Exception e) {
+                U.toast(this, "读取备份失败：" + e.getMessage());
+            }
+            return;
+        }
         if (req == REQ_OPEN) {
             try {
                 java.io.InputStream in = getContentResolver().openInputStream(data.getData());
@@ -589,6 +604,11 @@ public class MainActivity extends Activity {
     /** 账号页：是否展开「完整统计 / 余额走势」（默认收起，页面更清爽） */
     private boolean accountsMore = false;
     private int scrollToList = -1;        // 渲染后滚动到该子项
+    /** 密钥页批量模式：勾选的密钥 id */
+    public final java.util.LinkedHashSet<String> keyPick = new java.util.LinkedHashSet<>();
+    private boolean keyPickMode = false;  // 是否进入批量模式
+    /** 账号页：被折叠起来的站点（记住折叠状态，账号多时不至于翻很久） */
+    public final java.util.LinkedHashSet<String> foldedSites = new java.util.LinkedHashSet<>();
 
     /** 点密钥 → 跳到模型页并自动展开、可一键测速 */
     public void openKeyInModels(Model.Provider p, Model.Key k) {
@@ -872,6 +892,41 @@ public class MainActivity extends Activity {
                     }
                 });
     }
+
+    /** 测试用：进入密钥批量勾选模式 */
+    public void enterKeyPickForTest() { keyPickMode = true; lastStructKey = null; render(); }
+
+    /** 测试用：退出批量模式 */
+    public void exitKeyPickForTest() { keyPickMode = false; keyPick.clear(); lastStructKey = null; render(); }
+
+    /** 测试用：勾选指定密钥 */
+    public void pickKeysForTest(String[] ids) {
+        keyPick.clear();
+        for (String id : ids) keyPick.add(id);
+        keyPickMode = true;
+        lastStructKey = null;
+        render();
+    }
+
+    /** 测试用：直接调批量动作 */
+    public void bulkForTest(int action) { bulkKeys(action); }
+
+    /** 测试用：折叠全部站点 */
+    public void foldAllSitesForTest() {
+        for (Model.Account a : App.store.accounts)
+            foldedSites.add(a.origin().replaceFirst("^https?://", ""));
+        lastStructKey = null;
+        render();
+    }
+
+    /** 测试用：展开全部站点 */
+    public void unfoldAllSitesForTest() { foldedSites.clear(); lastStructKey = null; render(); }
+
+    /** 测试用：打开备份面板 */
+    public void openBackupForTest() { backupSheet(); }
+
+    /** 测试用：从 JSON 恢复（不经过文件选择器） */
+    public void restoreFromJsonForTest(String json) { restoreFromJson(json); }
 
     /** 测试用：立即重绘（强制，不走结构指纹缓存） */
     public void renderNow() { lastStructKey = null; render(); }
@@ -1200,6 +1255,18 @@ public class MainActivity extends Activity {
             return;
         }
 
+        // 批量勾选模式：直接给一张扁平清单，不用先展开各个网关卡片
+        if (keyPickMode) {
+            String pk = "pick:|" + keyPick.size() + "|" + keyPick + "|" + busy
+                    + "|" + App.store.keys.size() + "|" + App.store.providers.size();
+            if (pk.equals(lastStructKey) && list.getChildCount() > 0) { lightRefresh(); return; }
+            lastStructKey = pk;
+            list.removeAllViews();
+            list.addView(keysBulkBar(), U.lpm(this, -1, -2, 8));
+            fillFlatKeyList();
+            return;
+        }
+
         // 数据页：结构没变（只是状态/延迟变了）就只更新已有 View，避免整树重建
         String sk = structKey() + "|" + (busy ? "b" : "-")
                 + "|" + bodyFillKey();
@@ -1252,6 +1319,8 @@ public class MainActivity extends Activity {
             list.addView(smart, Math.min(insertAt, list.getChildCount()));
             insertAt++;
         }
+        list.addView(keysBulkBar(), Math.min(insertAt, list.getChildCount()));
+        insertAt++;
         for (java.util.Map.Entry<String, List<Model.Provider>> e : groups.entrySet()) {
             List<Model.Provider> ps = new ArrayList<>(e.getValue());
             if (sort == 1) {
@@ -1306,6 +1375,238 @@ public class MainActivity extends Activity {
         View footer = inf.inflate(R.layout.item_footer, list, false);
         footer.findViewById(R.id.btn_add_provider).setOnClickListener(v -> editProvider(null));
         list.addView(footer);
+    }
+
+    /**
+     * 密钥页的批量工具条：勾几把密钥，然后一次测速 / 启用 / 停用 / 删除 / 复制。
+     * 不用长按、不用进菜单，直接在列表顶上操作。
+     */
+    private View keysBulkBar() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(U.rr(U.CARD, 12, this));
+        box.setPadding(U.dp(this, 12), U.dp(this, 10), U.dp(this, 12), U.dp(this, 10));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(U.bold(this, keyPickMode ? "批量操作" : "批量选择", 12.5f, U.TEXT),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(U.tv(this, keyPick.isEmpty() ? "未选" : "已选 " + keyPick.size(),
+                10.5f, keyPick.isEmpty() ? U.TEXT3 : U.PRIMARY));
+        box.addView(head);
+        box.addView(U.tv(this, keyPickMode
+                ? "点每条密钥左侧的方框勾选；下面四个按钮直接作用在勾选的密钥上"
+                : "点「开始勾选」后可以多选，再一键测速 / 启用 / 停用 / 删除", 10.5f, U.TEXT3),
+                hpad(0, 4, 0, 0));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setWeightSum(4f);
+        row.setPadding(0, U.dp(this, 9), 0, 0);
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setWeightSum(4f);
+        row2.setPadding(0, U.dp(this, 7), 0, 0);
+
+        if (!keyPickMode) {
+            TextView start = U.bold(this, "开始勾选", 12f, U.onPrimary());
+            start.setGravity(Gravity.CENTER);
+            start.setBackground(U.rr(U.PRIMARY, 10, this));
+            start.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
+            start.setClickable(true);
+            start.setOnClickListener(v -> {
+                keyPickMode = true;
+                lastStructKey = null;
+                render();
+            });
+            row.addView(start, new LinearLayout.LayoutParams(0, -2, 1.2f));
+            TextView all = U.tv(this, "全选可用", 11.5f, U.PRIMARY);
+            all.setGravity(Gravity.CENTER);
+            all.setBackground(U.rr(U.CARD2, 10, this));
+            all.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
+            all.setClickable(true);
+            all.setOnClickListener(v -> {
+                keyPick.clear();
+                for (Model.Provider p : App.store.providers) {
+                    if (!isManualProvider(p)) continue;
+                    for (Model.Key k : App.store.keysOf(p.id))
+                        if (k.status == Model.Key.ST_OK) keyPick.add(k.id);
+                }
+                keyPickMode = true;
+                lastStructKey = null;
+                render();
+                U.toast(this, "已选中 " + keyPick.size() + " 把可用密钥");
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            lp.leftMargin = U.dp(this, 8);
+            row.addView(all, lp);
+            TextView exit = U.tv(this, "退出勾选", 11.5f, U.TEXT2);
+            exit.setGravity(Gravity.CENTER);
+            exit.setBackground(U.rr(U.CARD2, 10, this));
+            exit.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
+            exit.setClickable(true);
+            exit.setVisibility(View.GONE);
+            row.addView(exit, lp);
+            box.addView(row);
+            return box;
+        }
+
+        // 勾选模式：一排动作
+        box.addView(row);
+        box.addView(row2);
+        TextView probe = bulkBtn("测速", U.onPrimary(), U.PRIMARY);
+        probe.setOnClickListener(v -> bulkKeys(0));
+        row.addView(probe, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView enable = bulkBtn("启用", U.PRIMARY, U.CARD2);
+        enable.setOnClickListener(v -> bulkKeys(1));
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp1.leftMargin = U.dp(this, 7);
+        row.addView(enable, lp1);
+        TextView disable = bulkBtn("停用", U.TEXT2, U.CARD2);
+        disable.setOnClickListener(v -> bulkKeys(2));
+        row.addView(disable, lp1);
+        TextView clear = bulkBtn("清空", U.TEXT2, U.CARD2);
+        clear.setOnClickListener(v -> { keyPick.clear(); lastStructKey = null; render(); });
+        row.addView(clear, lp1);
+
+        TextView copy = bulkBtn("复制全部密钥", U.PRIMARY, U.CARD2);
+        copy.setOnClickListener(v -> bulkKeys(3));
+        row2.addView(copy, new LinearLayout.LayoutParams(0, -2, 1.6f));
+        TextView del = bulkBtn("删除", U.BAD, U.CARD2);
+        del.setOnClickListener(v -> bulkKeys(4));
+        row2.addView(del, lp1);
+        TextView done = bulkBtn("完成", U.TEXT2, U.CARD2);
+        done.setOnClickListener(v -> { keyPickMode = false; keyPick.clear(); lastStructKey = null; render(); });
+        row2.addView(done, lp1);
+        return box;
+    }
+
+    /** 批量模式下的扁平密钥清单：按网关分组标题 + 每行一个勾选框 */
+    private void fillFlatKeyList() {
+        int total = 0;
+        for (Model.Provider p : App.store.providers) {
+            if (!isManualProvider(p)) continue;
+            List<Model.Key> ks = App.store.keysOf(p.id);
+            if (ks.isEmpty()) continue;
+            TextView h = U.tv(this, p.name + " · " + ks.size() + " 个", 10.5f, U.TEXT3);
+            h.setLetterSpacing(0.05f);
+            h.setPadding(U.dp(this, 6), U.dp(this, 10), U.dp(this, 6), U.dp(this, 4));
+            list.addView(h);
+            for (final Model.Key k : ks) {
+                total++;
+                final boolean picked = keyPick.contains(k.id);
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setBackground(U.rr(picked ? U.ACCENT2 : U.CARD, 10,
+                        picked ? U.PRIMARY : U.STROKE, this));
+                row.setPadding(U.dp(this, 11), U.dp(this, 11), U.dp(this, 11), U.dp(this, 11));
+                row.setClickable(true);
+                row.setOnClickListener(v -> {
+                    if (keyPick.contains(k.id)) keyPick.remove(k.id); else keyPick.add(k.id);
+                    lastStructKey = null;
+                    render();
+                });
+
+                TextView box = U.tv(this, picked ? "\u2713" : "", 12f,
+                        picked ? U.onPrimary() : U.TEXT3);
+                box.setGravity(Gravity.CENTER);
+                box.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                box.setBackground(U.rr(picked ? U.PRIMARY : U.CARD2, 7,
+                        picked ? U.PRIMARY : U.STROKE, this));
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                        U.dp(this, 22), U.dp(this, 22));
+                blp.rightMargin = U.dp(this, 10);
+                row.addView(box, blp);
+
+                LinearLayout mid = new LinearLayout(this);
+                mid.setOrientation(LinearLayout.VERTICAL);
+                TextView name = U.bold(this, k.note != null && !k.note.isEmpty()
+                        ? k.note : k.shortValue(), 12f, U.TEXT);
+                name.setMaxLines(1);
+                name.setEllipsize(TextUtils.TruncateAt.END);
+                mid.addView(name);
+                mid.addView(U.tv(this, k.shortValue() + (k.enabled ? "" : " · 已停用"), 10f,
+                        k.enabled ? U.TEXT3 : U.WARN));
+                row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+
+                row.addView(U.tv(this, U.statusText(k.status), 10f, U.statusColor(k.status)));
+                list.addView(row, U.lpm(this, -1, -2, 6));
+            }
+        }
+        if (total == 0) {
+            list.addView(U.tv(this, "还没有手动导入的密钥，点右下「导入」加一批", 11.5f, U.TEXT3),
+                    U.lpm(this, -1, -2, 12));
+        }
+    }
+
+    private TextView bulkBtn(String text, int color, int bg) {
+        TextView t = U.bold(this, text, 11.5f, color);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(U.rr(bg, 10, this));
+        t.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
+        t.setClickable(true);
+        return t;
+    }
+
+    /** 批量动作：0 测速 / 1 启用 / 2 停用 / 3 复制 / 4 删除 */
+    private void bulkKeys(int action) {
+        if (keyPick.isEmpty()) { U.toast(this, "先勾选几把密钥"); return; }
+        List<Model.Key> chosen = new ArrayList<>();
+        for (String id : keyPick) {
+            Model.Key k = App.store.key(id);
+            if (k != null) chosen.add(k);
+        }
+        if (chosen.isEmpty()) { U.toast(this, "勾选的密钥已经不存在了"); return; }
+        if (action == 0) {
+            U.toast(this, "开始测速：" + chosen.size() + " 把密钥");
+            Engine.probeKeys(App.store, chosen, App.store.settings, false, new Engine.Listener() {
+                @Override public void onKey(Model.Key k) { App.saveAsync(); renderSoon(); }
+                @Override public void onPing(Model.Ping p) {}
+                @Override public void onProgress(int done, int total) {}
+                @Override public void onFinish(Engine.Summary sum) {
+                    App.saveAsync();
+                    lastStructKey = null;
+                    render();
+                    U.toast(MainActivity.this, "测速完成：" + sum.ok + " 可用 / " + sum.total);
+                }
+            });
+            return;
+        }
+        if (action == 1 || action == 2) {
+            boolean on = action == 1;
+            for (Model.Key k : chosen) k.setEnabled(on);
+            App.saveAsync();
+            lastStructKey = null;
+            render();
+            U.toast(this, (on ? "已启用 " : "已停用 ") + chosen.size() + " 把密钥");
+            return;
+        }
+        if (action == 3) {
+            StringBuilder sb = new StringBuilder();
+            for (Model.Key k : chosen) {
+                Model.Provider p = App.store.provider(k.providerId);
+                sb.append(k.value)
+                  .append(p == null || p.url == null ? "" : "  " + p.url)
+                  .append('\n');
+            }
+            U.copy(this, sb.toString(), "已复制 " + chosen.size() + " 把密钥（含地址）");
+            return;
+        }
+        // 删除：二次确认
+        M3.danger(this, "删除 " + chosen.size() + " 把密钥？",
+                "只从本机删除，不会动站点上的密钥。", "删除", () -> {
+                    App.store.keys.removeAll(chosen);
+                    App.store.invalidate();
+                    keyPick.clear();
+                    keyPickMode = false;
+                    App.saveAsync();
+                    lastStructKey = null;
+                    render();
+                    U.toast(this, "已删除");
+                });
     }
 
     /**
@@ -1630,8 +1931,11 @@ public class MainActivity extends Activity {
         g3.addView(actionRow("共用 JS 脚本（适配站点接口）", R.drawable.ic_key,
                 !App.store.settings.sharedScript.trim().isEmpty(), this::editSharedScript));
         g3.addView(divider());
-        g3.addView(actionRow("备份 / 导出全部数据", R.drawable.ic_save, false,
-                () -> saveToFile("gateway-backup.json", App.store.toJsonString())));
+        g3.addView(actionRow("备份全部数据（密钥 + 账号 + 设置）", R.drawable.ic_save, false,
+                () -> backupSheet()));
+        g3.addView(divider());
+        g3.addView(actionRow("从备份文件恢复", R.drawable.ic_download, false,
+                this::restorePickFile));
         g3.addView(divider());
         g3.addView(actionRow("从文件导入", R.drawable.ic_upload, false, this::openFilePicker));
         g3.addView(divider());
@@ -2007,8 +2311,10 @@ public class MainActivity extends Activity {
             if (l == null) { l = new ArrayList<>(); bySite.put(host, l); }
             l.add(a);
         }
-        for (java.util.Map.Entry<String, List<Model.Account>> e : bySite.entrySet()) {
-            list.addView(siteHeader(e.getKey(), e.getValue()), U.lpm(this, -1, -2, 14));
+        for (final java.util.Map.Entry<String, List<Model.Account>> e : bySite.entrySet()) {
+            final boolean folded = foldedSites.contains(e.getKey());
+            list.addView(siteHeader(e.getKey(), e.getValue(), folded), U.lpm(this, -1, -2, 14));
+            if (folded) continue;
             for (final Model.Account a : e.getValue()) {
                 list.addView(accountCard(inf, a), U.lpm(this, -1, -2, 8));
             }
@@ -2240,10 +2546,20 @@ public class MainActivity extends Activity {
     }
 
     /** 站点分类标题：站点域名 + 该站点的账号数 / 密钥数 / Token 合计 */
-    private View siteHeader(String host, List<Model.Account> accs) {
+    private View siteHeader(final String host, List<Model.Account> accs) {
+        return siteHeader(host, accs, false);
+    }
+
+    private View siteHeader(final String host, List<Model.Account> accs, final boolean folded) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(U.dp(this, 4), 0, U.dp(this, 4), 0);
+        box.setClickable(true);
+        box.setOnClickListener(v -> {
+            if (folded) foldedSites.remove(host); else foldedSites.add(host);
+            lastStructKey = null;
+            render();
+        });
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -2272,7 +2588,26 @@ public class MainActivity extends Activity {
         sum.setEllipsize(TextUtils.TruncateAt.END);
         head.addView(sum, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView fold = U.tv(this, folded ? "展开 \u203a" : "收起 \u2304", 10.5f, U.PRIMARY);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-2, -2);
+        flp.leftMargin = U.dp(this, 8);
+        head.addView(fold, flp);
         box.addView(head);
+        // 折叠时给一行摘要，避免只剩标题看不出内容
+        if (folded) {
+            StringBuilder sb2 = new StringBuilder();
+            int ok = 0;
+            double bal = 0;
+            for (Model.Account a : accs) {
+                if (a.loggedIn()) ok++;
+                if (a.balance > 0) bal += a.balance;
+            }
+            sb2.append(ok).append("/").append(accs.size()).append(" 在线");
+            if (bal > 0) sb2.append(" · 余额 ").append(money(bal));
+            TextView sm = U.tv(this, sb2.toString(), 10f, U.TEXT3);
+            sm.setPadding(0, U.dp(this, 5), 0, 0);
+            box.addView(sm);
+        }
         return box;
     }
 
@@ -4156,6 +4491,130 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    /* ================== 备份 / 恢复 ================== */
+
+    /** 备份面板：说明里面有什么、能存文件 / 分享 / 直接复制 */
+    private void backupSheet() {
+        M3.Sheet sh = M3.Sheet.build(this).title("备份全部数据")
+                .subtitle("密钥 · 网关 · 账号 · 设置 · 模型缓存 · 统计快照");
+        LinearLayout box = U.col(this);
+        box.setPadding(U.dp(this, 16), U.dp(this, 4), U.dp(this, 16), U.dp(this, 8));
+
+        int accN = App.store.accounts.size();
+        int provN = 0, keyN = 0;
+        for (Model.Provider p : App.store.providers) {
+            if (!isManualProvider(p)) continue;
+            provN++;
+            keyN += App.store.keysOf(p.id).size();
+        }
+        int withModels = 0;
+        for (java.util.List<String> ml : App.store.models.values())
+            if (ml != null && !ml.isEmpty()) withModels++;
+        String themeName = App.store.settings.themeMode == 1 ? "深色"
+                : App.store.settings.themeMode == 2 ? "浅色" : "跟随系统";
+        box.addView(U.tv(this, "这份备份里有：" + provN + " 个网关 · "
+                + App.store.keys.size() + " 把密钥（手动 " + keyN + "）· "
+                + accN + " 个站点账号（含密码，用于自动续期）· "
+                + withModels + " 个网关的模型缓存 · "
+                + "外观（" + themeName + " / " + U.THEME_NAMES[Math.max(0, Math.min(3,
+                        App.store.settings.themeColor))] + "）。", 11.5f, U.TEXT3));
+        box.addView(U.tv(this, "文件是明文 JSON，请自己保管好；恢复时会整份替换当前数据。",
+                11f, U.WARN), U.lpm(this, -1, -2, 8));
+
+        LinearLayout r1 = U.row(this);
+        TextView save = U.bold(this, "存成文件", 13f, U.onPrimary());
+        save.setGravity(Gravity.CENTER);
+        save.setBackground(U.rr(U.PRIMARY, 10, this));
+        save.setPadding(0, U.dp(this, 11), 0, U.dp(this, 11));
+        save.setOnClickListener(v -> {
+            sh.dismiss();
+            saveToFile("gateway-backup-" + App.ts(System.currentTimeMillis())
+                    .replace(':', '-').replace(' ', '_') + ".json",
+                    App.store.toJsonString());
+        });
+        r1.addView(save, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView share = U.bold(this, "分享 / 发送", 13f, U.PRIMARY);
+        share.setGravity(Gravity.CENTER);
+        share.setBackground(U.rr(U.CARD2, 10, this));
+        share.setPadding(0, U.dp(this, 11), 0, U.dp(this, 11));
+        share.setOnClickListener(v -> {
+            sh.dismiss();
+            ShareKit.shareText(this, App.store.toJsonString(), "gateway-backup.json");
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, -2, 1f);
+        slp.leftMargin = U.dp(this, 8);
+        r1.addView(share, slp);
+        box.addView(r1, U.lpm(this, -1, -2, 12));
+
+        TextView copy = U.tv(this, "复制 JSON 到剪贴板 ›", 12f, U.PRIMARY);
+        copy.setPadding(0, U.dp(this, 12), 0, U.dp(this, 4));
+        copy.setClickable(true);
+        copy.setOnClickListener(v -> {
+            U.copy(this, App.store.toJsonString(), "整份备份已复制到剪贴板");
+            sh.dismiss();
+        });
+        box.addView(copy);
+
+        TextView restore = U.tv(this, "从备份文件恢复 ›", 12f, U.PRIMARY);
+        restore.setPadding(0, U.dp(this, 6), 0, 0);
+        restore.setClickable(true);
+        restore.setOnClickListener(v -> { sh.dismiss(); restorePickFile(); });
+        box.addView(restore);
+
+        sh.body(box);
+        sh.actions("", null, "完成", sh::dismiss);
+        sh.show();
+    }
+
+    /** 选一个备份文件来恢复（整份替换，先确认） */
+    private void restorePickFile() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try { startActivityForResult(i, REQ_RESTORE); }
+        catch (Exception e) { U.toast(this, "没有可用的文件选择器"); }
+    }
+
+    /** 真正执行恢复：解析 → 确认 → 替换 → 刷新界面 */
+    private void restoreFromJson(final String text) {
+        Model.Store parsed;
+        try {
+            parsed = Model.Store.parse(text);
+        } catch (Throwable e) {
+            U.toast(this, "这不是有效的备份文件");
+            return;
+        }
+        if (parsed == null || (parsed.providers.isEmpty() && parsed.accounts.isEmpty())) {
+            U.toast(this, "备份里没有网关或账号，可能选错文件了");
+            return;
+        }
+        M3.danger(this, "恢复这份备份？",
+                "会用备份里的 " + parsed.providers.size() + " 个网关、"
+                        + parsed.keys.size() + " 把密钥、"
+                        + parsed.accounts.size() + " 个账号"
+                        + " 覆盖当前全部数据，当前数据不可恢复。", "覆盖恢复", () -> {
+                    App.store.providers.clear();
+                    App.store.providers.addAll(parsed.providers);
+                    App.store.keys.clear();
+                    App.store.keys.addAll(parsed.keys);
+                    App.store.accounts.clear();
+                    App.store.accounts.addAll(parsed.accounts);
+                    App.store.models.clear();
+                    App.store.models.putAll(parsed.models);
+                    App.store.pings.clear();
+                    App.store.pings.addAll(parsed.pings);
+                    App.store.invalidate();
+                    App.save();
+                    App.applyTheme();
+                    foldedSites.clear();
+                    lastStructKey = null;
+                    render();
+                    U.toast(this, "已恢复：" + parsed.providers.size() + " 个网关 · "
+                            + parsed.keys.size() + " 把密钥 · " + parsed.accounts.size() + " 个账号");
+                });
+    }
+
     /* ================== 网关卡片 ================== */
 
     private View providerCard(LayoutInflater inf, final Model.Provider p) {
@@ -4314,20 +4773,42 @@ public class MainActivity extends Activity {
     private View keyRow(final Model.Provider p, final Model.Key k) {
         View v = LayoutInflater.from(this).inflate(R.layout.item_key, null, false);
         v.setTag(R.id.tag_key, k.id);
+        final boolean picked = keyPickMode && keyPick.contains(k.id);
         v.findViewById(R.id.btn_copy).setOnClickListener(x -> U.copy(this, k.value, "已复制密钥"));
         v.findViewById(R.id.btn_probe).setOnClickListener(x -> probeSingle(p, k));
         TextView keyTv = v.findViewById(R.id.tv_key);
-        // 点密钥 = 跳到模型页，定位这条密钥并自动展开（点一下模型就能测速）；
-        // 长按 = 原来的操作菜单（复制 / 分组 / 额度 / 删除）
-        keyTv.setOnClickListener(x -> openKeyInModels(p, k));
-        keyTv.setOnLongClickListener(x -> { keyMenu(p, k); return true; });
-        v.findViewById(R.id.tv_msg).setOnClickListener(x -> openKeyInModels(p, k));
+        if (keyPickMode) {
+            // 批量模式：整行就是勾选框，点一下切换选中，不再跳模型页
+            v.setBackground(U.rr(picked ? U.ACCENT2 : U.CARD2, 10, this));
+            v.setOnClickListener(x -> {
+                if (keyPick.contains(k.id)) keyPick.remove(k.id); else keyPick.add(k.id);
+                lastStructKey = null;
+                render();
+            });
+            keyTv.setOnClickListener(x -> v.performClick());
+            keyTv.setOnLongClickListener(null);
+        } else {
+            // 点密钥 = 跳到模型页，定位这条密钥并自动展开（点一下模型就能测速）；
+            // 长按 = 原来的操作菜单（复制 / 分组 / 额度 / 删除）
+            keyTv.setOnClickListener(x -> openKeyInModels(p, k));
+            keyTv.setOnLongClickListener(x -> { keyMenu(p, k); return true; });
+            v.findViewById(R.id.tv_msg).setOnClickListener(x -> openKeyInModels(p, k));
+        }
         // 长按整行空白处：直接复制这把密钥（不用先展开/进菜单）
         v.setOnLongClickListener(x -> {
             U.copy(MainActivity.this, k.value, "已复制 " + p.name + " 的密钥");
             return true;
         });
         updateKeyRow(v, p, k);
+        if (keyPickMode) {
+            TextView keyTv2 = v.findViewById(R.id.tv_key);
+            keyTv2.setText((picked ? "[已选] " : "[ ] ") + keyTv2.getText());
+            keyTv2.setTextColor(picked ? U.PRIMARY : U.TEXT2);
+            View copyBtn = v.findViewById(R.id.btn_copy);
+            if (copyBtn != null) copyBtn.setVisibility(View.GONE);
+            View probeBtn = v.findViewById(R.id.btn_probe);
+            if (probeBtn != null) probeBtn.setVisibility(View.GONE);
+        }
         return v;
     }
 
