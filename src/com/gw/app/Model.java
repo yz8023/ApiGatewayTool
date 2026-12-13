@@ -13,6 +13,35 @@ public class Model {
 
     /** 一个网关配置 = 名称 + base_url + 一个或多个密钥(账号) */
     /** 一个站点的登录账号（同一站点可挂多个账号，各自同步各自的密钥） */
+    /** 余额快照：每次同步/一键拉取取到余额就记一条，用来画走势图 */
+    public static class BalancePoint {
+        public String accountId = "";
+        public long at;
+        public double balance = -1;      // 账户余额
+        public double quotaLimit = -1;   // 总额度
+        public double quotaUsed = -1;
+
+        public JSONObject toJson() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("a", accountId); o.put("t", at);
+                o.put("b", balance); o.put("ql", quotaLimit); o.put("qu", quotaUsed);
+            } catch (Exception ignored) {}
+            return o;
+        }
+
+        public static BalancePoint from(JSONObject o) {
+            BalancePoint b = new BalancePoint();
+            if (o == null) return b;
+            b.accountId = o.optString("a", "");
+            b.at = o.optLong("t", 0);
+            b.balance = o.optDouble("b", -1);
+            b.quotaLimit = o.optDouble("ql", -1);
+            b.quotaUsed = o.optDouble("qu", -1);
+            return b;
+        }
+    }
+
     public static class Account {
         public String id;
         public String base;          // https://keyruo.com
@@ -44,6 +73,19 @@ public class Model {
         public double quotaUsed = -1;
         /** 余额/额度最近一次读取时间 */
         public long balAt = 0;
+
+        // ---------- 每日签到（部分站点有） ----------
+        /** 是否把这个账号纳入「一键签到」 */
+        public boolean checkin = false;
+        /** 签到接口路径（留空用站点默认 /api/checkin） */
+        public String checkinPath = "";
+        /** 最近一次签到成功的日期 yyyy-MM-dd */
+        public String checkinDay = "";
+        /** 连续签到天数 */
+        public int checkinStreak = 0;
+        /** 最近一次签到结果（成功 / 今天已签到 / 失败原因） */
+        public String checkinStatus = "";
+        public long checkinAt = 0;
 
         // ---------- 站点用量统计（来自 /api/v1/usage/stats） ----------
         public long statTotalTokens = -1;      // 总 Token
@@ -121,6 +163,12 @@ public class Model {
                 o.put("quotaLimit", quotaLimit);
                 o.put("quotaUsed", quotaUsed);
                 o.put("balAt", balAt);
+                o.put("checkin", checkin);
+                o.put("checkinPath", checkinPath == null ? "" : checkinPath);
+                o.put("checkinDay", checkinDay == null ? "" : checkinDay);
+                o.put("checkinStreak", checkinStreak);
+                o.put("checkinStatus", checkinStatus == null ? "" : checkinStatus);
+                o.put("checkinAt", checkinAt);
                 o.put("statTotalTokens", statTotalTokens);
                 o.put("statInTokens", statInTokens);
                 o.put("statOutTokens", statOutTokens);
@@ -166,6 +214,12 @@ public class Model {
             a.quotaLimit = o.optDouble("quotaLimit", -1);
             a.quotaUsed = o.optDouble("quotaUsed", -1);
             a.balAt = o.optLong("balAt", 0);
+            a.checkin = o.optBoolean("checkin", false);
+            a.checkinPath = o.optString("checkinPath", "");
+            a.checkinDay = o.optString("checkinDay", "");
+            a.checkinStreak = o.optInt("checkinStreak", 0);
+            a.checkinStatus = o.optString("checkinStatus", "");
+            a.checkinAt = o.optLong("checkinAt", 0);
             a.statTotalTokens = o.optLong("statTotalTokens", -1);
             a.statInTokens = o.optLong("statInTokens", -1);
             a.statOutTokens = o.optLong("statOutTokens", -1);
@@ -200,6 +254,49 @@ public class Model {
             String host = origin().replaceFirst("^https?://", "");
             if (note != null && !note.isEmpty()) return note;
             return email == null || email.isEmpty() ? host : email + " · " + host;
+        }
+    }
+
+    /**
+     * v2.16 模型路由组：把一个逻辑模型名（如 gpt-5.5）映射到多个候选密钥，
+     * 客户端只用组名，主密钥失败时自动换下一个（All-in 的「虚拟模型组 + 故障切换」）。
+     */
+    public static class RouteGroup {
+        public String id;
+        public String name;              // 组名（客户端里用的模型名）
+        public List<String> keyIds = new ArrayList<>();
+        public boolean enabled = true;
+        public long hit = 0;             // 命中次数（本地统计）
+        public long failover = 0;        // 切换次数
+        public String lastNote = "";
+
+        public RouteGroup() {}
+        public RouteGroup(String id, String name) { this.id = id; this.name = name; }
+
+        public JSONObject toJson() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("id", id); o.put("name", name); o.put("enabled", enabled);
+                JSONArray a = new JSONArray();
+                if (keyIds != null) for (String k : keyIds) a.put(k);
+                o.put("keyIds", a);
+                o.put("hit", hit); o.put("failover", failover);
+                o.put("lastNote", lastNote == null ? "" : lastNote);
+            } catch (Exception ignored) {}
+            return o;
+        }
+
+        public static RouteGroup from(JSONObject o) {
+            RouteGroup g = new RouteGroup();
+            g.id = o.optString("id", "");
+            g.name = o.optString("name", "");
+            g.enabled = o.optBoolean("enabled", true);
+            g.hit = o.optLong("hit", 0);
+            g.failover = o.optLong("failover", 0);
+            g.lastNote = o.optString("lastNote", "");
+            JSONArray a = o.optJSONArray("keyIds");
+            if (a != null) for (int i = 0; i < a.length(); i++) g.keyIds.add(a.optString(i, ""));
+            return g;
         }
     }
 
@@ -404,6 +501,20 @@ public class Model {
         public boolean autoProbeOnImport = true;
         public boolean exportOnlyOk = false;
         public String userAgent = "Mozilla/5.0 (Linux; Android 14) ApiGatewayTool/2.0";
+        /** 低余额提醒阈值（<=0 表示关闭） */
+        public double lowBalance = 0;
+        /** 脱敏规则掩码（bit i = 第 i 条规则） */
+        public long maskRules = -1;      // -1 = 用默认（前 3 条）
+        public String maskRegex = "";    // 自定义正则
+        public String maskReplace = "***";
+        /** 用法用量水位：超过 limit 提示，达到 warnRatio 提示 */
+        public long usageLimit = 0;
+        public double usageWarn = 0.8;
+        /** 故障切换：主密钥失败时自动推荐 / 记住备用密钥 */
+        public boolean autoFallback = true;
+        /** 本地网关服务（客户端接入）端口与口令 */
+        public int gatewayPort = 3425;
+        public String gatewayToken = "";
         /** 所有账号共用的 JS 脚本（账号自己的脚本优先） */
         public String sharedScript = "";
         public String sharedScriptFile = "";
@@ -417,6 +528,15 @@ public class Model {
                 o.put("probeModels", probeModelsEndpoint);
                 o.put("autoProbe", autoProbeOnImport);
                 o.put("userAgent", userAgent);
+                o.put("lowBalance", lowBalance);
+                o.put("maskRules", maskRules);
+                o.put("maskRegex", maskRegex == null ? "" : maskRegex);
+                o.put("maskReplace", maskReplace == null ? "***" : maskReplace);
+                o.put("usageLimit", usageLimit);
+                o.put("usageWarn", usageWarn);
+                o.put("autoFallback", autoFallback);
+                o.put("gatewayPort", gatewayPort);
+                o.put("gatewayToken", gatewayToken == null ? "" : gatewayToken);
                 o.put("sharedScript", sharedScript == null ? "" : sharedScript);
                 o.put("sharedScriptFile", sharedScriptFile == null ? "" : sharedScriptFile);
             } catch (Exception ignored) {}
@@ -426,6 +546,15 @@ public class Model {
         public static Settings from(JSONObject o) {
             Settings s = new Settings();
             if (o == null) return s;
+            s.lowBalance = o.optDouble("lowBalance", 0);
+            s.maskRules = o.has("maskRules") ? o.optLong("maskRules", FmtExt.DEFAULT_MASK) : -1;
+            s.maskRegex = o.optString("maskRegex", "");
+            s.maskReplace = o.optString("maskReplace", "***");
+            s.usageLimit = o.optLong("usageLimit", 0);
+            s.usageWarn = o.optDouble("usageWarn", 0.8);
+            s.autoFallback = o.optBoolean("autoFallback", true);
+            s.gatewayPort = Math.max(1024, Math.min(65535, o.optInt("gatewayPort", 3425)));
+            s.gatewayToken = o.optString("gatewayToken", "");
             s.concurrency = Math.max(1, Math.min(64, o.optInt("concurrency", 8)));
             s.timeoutSec = Math.max(1, Math.min(180, o.optInt("timeoutSec", 6)));
             s.retries = Math.max(0, Math.min(5, o.optInt("retries", 0)));
@@ -462,7 +591,116 @@ public class Model {
         }
         public Map<String, List<String>> models = new LinkedHashMap<>();  // providerId -> 模型列表
         public List<Ping> pings = new ArrayList<>();                      // 最近测速(仅保留当前 provider/model)
+        /** 模型路由组（v2.16） */
+        public List<RouteGroup> groups = new ArrayList<>();
+        /** 余额走势（每个账号每 5 分钟最多记一条，最多保留 240 条/账号） */
+        public List<BalancePoint> history = new ArrayList<>();
         public Settings settings = new Settings();
+
+        /** 用当前密钥自动生成路由组（每个手动网关一组），已经有组时不重复生成 */
+        public int seedGroups() {
+            if (!groups.isEmpty()) return 0;
+            int n = 0;
+            for (Provider p : providers) {
+                List<Key> ks = keysOf(p.id);
+                if (ks.isEmpty()) continue;
+                RouteGroup g = new RouteGroup("rg_" + p.id, p.name == null ? "组" : p.name);
+                for (Key k : ks) if (k.enabled && k.status != Key.ST_BAD) g.keyIds.add(k.id);
+                if (g.keyIds.isEmpty()) continue;
+                groups.add(g);
+                n++;
+            }
+            return n;
+        }
+
+        public RouteGroup group(String id) {
+            for (RouteGroup g : groups) if (g.id != null && g.id.equals(id)) return g;
+            return null;
+        }
+
+        /** 组里可用的密钥（按配置顺序，跳过停用 / 已知失败） */
+        public List<Key> groupKeys(RouteGroup g) {
+            List<Key> l = new ArrayList<>();
+            if (g == null) return l;
+            for (String kid : g.keyIds) {
+                Key k = key(kid);
+                if (k == null || !k.enabled || k.status == Key.ST_BAD) continue;
+                l.add(k);
+            }
+            return l;
+        }
+
+        /** 组的主密钥（第一个可用）；全不可用返回 null */
+        public Key groupPrimary(RouteGroup g) {
+            List<Key> l = groupKeys(g);
+            return l.isEmpty() ? null : l.get(0);
+        }
+
+        /** 生效中的脱敏规则掩码（-1 时回落默认） */
+        public long maskMask() {
+            return settings.maskRules < 0 ? FmtExt.DEFAULT_MASK : settings.maskRules;
+        }
+
+        /** 脱敏一段文本 */
+        public String maskText(String s) {
+            return FmtExt.preview(s, maskMask(), settings.maskRegex, settings.maskReplace);
+        }
+
+        /** 全部账号的余额合计（没取到余额的不计） */
+        public double totalBalance() {
+            double sum = 0;
+            for (Account a : accounts) if (a.balance >= 0) sum += a.balance;
+            return sum;
+        }
+
+        /** 今天还有哪些账号没签到 */
+        public int pendingCheckins() {
+            int n = 0;
+            for (Account a : accounts) if (a.checkin && !FmtExt.checkedToday(a.checkinDay)) n++;
+            return n;
+        }
+
+        /** 记一条余额快照（同账号 5 分钟内不重复记，超过 240 条丢最早的） */
+        public void recordBalance(Account a) {
+            if (a == null || a.balance < 0) return;
+            long now = System.currentTimeMillis();
+            BalancePoint last = null;
+            for (int i = history.size() - 1; i >= 0; i--) {
+                BalancePoint b = history.get(i);
+                if (a.id.equals(b.accountId)) { last = b; break; }
+            }
+            if (last != null && now - last.at < 5 * 60 * 1000L
+                    && Math.abs(last.balance - a.balance) < 0.0001
+                    && Math.abs(last.quotaLimit - a.quotaLimit) < 0.0001) return;
+            BalancePoint p = new BalancePoint();
+            p.accountId = a.id;
+            p.at = now;
+            p.balance = a.balance;
+            p.quotaLimit = a.quotaLimit;
+            p.quotaUsed = a.quotaUsed;
+            history.add(p);
+            int n = 0;
+            for (BalancePoint b : history) if (a.id.equals(b.accountId)) n++;
+            while (n > 240) {
+                for (int i = 0; i < history.size(); i++) {
+                    if (a.id.equals(history.get(i).accountId)) { history.remove(i); n--; break; }
+                }
+            }
+        }
+
+        /** 某账号的余额历史（按时间升序） */
+        public List<BalancePoint> historyOf(String accountId) {
+            List<BalancePoint> out = new ArrayList<>();
+            for (BalancePoint b : history) if (b.accountId.equals(accountId)) out.add(b);
+            out.sort((x, y) -> Long.compare(x.at, y.at));
+            return out;
+        }
+
+        public Key key(String id) {
+            if (id == null) return null;
+            for (Key k : keys) if (id.equals(k.id)) return k;
+            return null;
+        }
 
         public Account account(String id) {
             for (Account a : accounts) if (a.id.equals(id)) return a;
@@ -532,6 +770,12 @@ public class Model {
                 o.put("keys", ka);
                 o.put("models", ma);
                 o.put("pings", pi);
+                JSONArray hi = new JSONArray();
+                for (BalancePoint b : history) hi.put(b.toJson());
+                o.put("history", hi);
+                JSONArray ga = new JSONArray();
+                for (RouteGroup g : groups) ga.put(g.toJson());
+                o.put("groups", ga);
                 o.put("settings", settings.toJson());
             } catch (Exception ignored) {}
             return o.toString();
@@ -559,8 +803,12 @@ public class Model {
                         s.models.put(k, list);
                     }
                 }
+                JSONArray hia = o.optJSONArray("history");
+                if (hia != null) for (int i = 0; i < hia.length(); i++) s.history.add(BalancePoint.from(hia.getJSONObject(i)));
                 JSONArray pi = o.optJSONArray("pings");
                 if (pi != null) for (int i = 0; i < pi.length(); i++) s.pings.add(Ping.from(pi.getJSONObject(i)));
+                JSONArray ga = o.optJSONArray("groups");
+                if (ga != null) for (int i = 0; i < ga.length(); i++) s.groups.add(RouteGroup.from(ga.getJSONObject(i)));
                 s.settings = Settings.from(o.optJSONObject("settings"));
             } catch (Exception ignored) {}
             return s;

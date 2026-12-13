@@ -668,5 +668,163 @@ public class CoreTests {
         mixed.add(f1);
         ok("混合时有固定额度", com.gw.app.ui.MetricsHelper.hasFixedQuota(mixed), "");
         eq("混合小计", com.gw.app.ui.MetricsHelper.quotaSummary(mixed), "$60 / $100 ＋ 2 个不限量");
+
+        v216();
+    }
+
+    /* ===== v2.16：余额走势 / 脱敏 / 签到 / 故障切换 / 用量治理 ===== */
+    static void v216() {
+        System.out.println("== v2.16 余额走势 ==");
+        Model.Store st = new Model.Store();
+        Model.Account a = new Model.Account("b1", "https://keyruo.com", "u@x.com");
+        a.balance = 10;
+        st.accounts.add(a);
+        st.recordBalance(a);
+        eq("第一条快照", st.historyOf("b1").size(), 1);
+        a.balance = 10;
+        st.recordBalance(a);
+        eq("5 分钟内同值不重复记", st.historyOf("b1").size(), 1);
+        a.balance = 8.5;
+        st.recordBalance(a);
+        eq("数值变了要记", st.historyOf("b1").size(), 2);
+        eq("走势升序（最后一条是最新）",
+                st.historyOf("b1").get(1).balance, 8.5);
+        eq("余额合计", st.totalBalance(), 8.5);
+        // 超出上限要裁掉最早的
+        for (int i = 0; i < 300; i++) {
+            Model.BalancePoint bp = new Model.BalancePoint();
+            bp.accountId = "b1";
+            bp.at = System.currentTimeMillis() - (300 - i) * 600_000L;
+            bp.balance = 5 + i * 0.01;
+            st.history.add(bp);
+        }
+        st.recordBalance(a);
+        ok("每账号最多 240 条", st.historyOf("b1").size() <= 240,
+                "实际 " + st.historyOf("b1").size());
+
+        System.out.println("== v2.16 脱敏 ==");
+        String src = "key sk-abcdefghijklmnop1234 mail bal@keyruo.com bearer abcdefghijklmnopqrst";
+        String m = FmtExt.mask(src, FmtExt.DEFAULT_MASK);
+        ok("sk- 被脱敏", !m.contains("sk-abcdefghijklmnop1234"), m);
+        ok("邮箱被脱敏", !m.contains("bal@keyruo.com"), m);
+        ok("Bearer 被脱敏", !m.contains("abcdefghijklmnopqrst"), m);
+        eq("掩码关闭时原样", FmtExt.mask(src, 0), src);
+        ok("默认掩码含 3 条规则", FmtExt.ruleOn(FmtExt.DEFAULT_MASK, 0)
+                && FmtExt.ruleOn(FmtExt.DEFAULT_MASK, 1) && FmtExt.ruleOn(FmtExt.DEFAULT_MASK, 2), "");
+        long t1 = FmtExt.toggleRule(FmtExt.DEFAULT_MASK, 0);
+        ok("取消第 1 条", !FmtExt.ruleOn(t1, 0) && FmtExt.ruleOn(t1, 2), "");
+        ok("非法正则被识别", !FmtExt.validRegex("[0-9"), "");
+        eq("自定义正则替换", FmtExt.applyCustom("订单 123456", "\\d{6}", "***"), "订单 ***");
+        ok("自定义正则非法时原样", FmtExt.applyCustom("abc", "[", "x").equals("abc"), "");
+
+        System.out.println("== v2.16 签到 ==");
+        eq("今天已签到", FmtExt.checkedToday(FmtExt.today()), true);
+        eq("昨天不算今天", FmtExt.checkedToday("1999-01-01"), false);
+        eq("断签重置为 1", FmtExt.nextStreak(7, "1999-01-01"), 1);
+        eq("同一天不重复加", FmtExt.nextStreak(7, FmtExt.today()), 7);
+        String y = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
+                .format(new java.util.Date(System.currentTimeMillis() - 86_400_000L));
+        eq("昨天签过 → 连续 +1", FmtExt.nextStreak(7, y), 8);
+        Object[] j1 = FmtExt.judgeCheckin(200, "{\"ok\":true}");
+        eq("签到成功", j1[0], true);
+        Object[] j2 = FmtExt.judgeCheckin(200, "今日已签到");
+        eq("已签到也算成功", j2[0], true);
+        Object[] j3 = FmtExt.judgeCheckin(500, "err");
+        eq("500 失败", j3[0], false);
+        Object[] j4 = FmtExt.judgeCheckin(0, "");
+        eq("连不上失败", j4[0], false);
+
+        System.out.println("== v2.16 故障切换 ==");
+        Model.Key k1 = new Model.Key(); k1.id = "k1"; k1.value = "sk-aaaaaaaaaaaa1111"; k1.latency = 90; k1.status = Model.Key.ST_BAD;
+        Model.Key k2 = new Model.Key(); k2.id = "k2"; k2.value = "sk-bbbbbbbbbbbb2222"; k2.latency = 300; k2.status = Model.Key.ST_OK;
+        Model.Key k3 = new Model.Key(); k3.id = "k3"; k3.value = "sk-cccccccccccc3333"; k3.latency = 120; k3.status = Model.Key.ST_OK;
+        Model.Key k4 = new Model.Key(); k4.id = "k4"; k4.value = "sk-dddddddddddd4444"; k4.enabled = false; k4.status = Model.Key.ST_OK;
+        List<Model.Key> ks = new ArrayList<>(Arrays.asList(k1, k2, k3, k4));
+        eq("跳过失败与停用，选延迟最低", FmtExt.nextCandidate(ks, "k1").id, "k3");
+        eq("排除自己", FmtExt.nextCandidate(ks, "k3").id, "k2");
+        eq("没有候选返回 null", FmtExt.nextCandidate(new ArrayList<Model.Key>(), "x"), null);
+        eq("短标识", FmtExt.shortId(k2), "sk-bb\u2026" + "222");
+        ok("切换说明含箭头", FmtExt.fallbackNote(k1, k3).contains("\u2192"), "");
+
+        System.out.println("== v2.16 用量治理 ==");
+        eq("每千 Token 成本", FmtExt.costPer1k(1.5, 1000), 1.5);
+        eq("token 为 0 返回 -1", FmtExt.costPer1k(1.5, 0), -1.0);
+        eq("水位：未设上限", FmtExt.usageLevel(999, 0, 0.8), 0);
+        eq("水位：正常", FmtExt.usageLevel(100, 1000, 0.8), 0);
+        eq("水位：接近", FmtExt.usageLevel(850, 1000, 0.8), 1);
+        eq("水位：超限", FmtExt.usageLevel(1200, 1000, 0.8), 2);
+        ok("用量文案含百分比", FmtExt.usageText(500, 1000).contains("50%"), FmtExt.usageText(500, 1000));
+
+        System.out.println("== v2.16 设置存档 ==");
+        Model.Store s2 = new Model.Store();
+        Model.Account ac = new Model.Account("c1", "https://sub.omniai.cc", "u@x.com");
+        ac.checkin = true;
+        ac.checkinPath = "/api/checkin";
+        ac.checkinDay = "2026-12-12";
+        ac.checkinStreak = 5;
+        ac.checkinStatus = "签到成功";
+        s2.accounts.add(ac);
+        s2.settings.lowBalance = 5;
+        s2.settings.maskRules = 5;
+        s2.settings.maskRegex = "\\d{6}";
+        s2.settings.maskReplace = "###";
+        s2.settings.usageLimit = 2000000;
+        s2.settings.usageWarn = 0.7;
+        s2.settings.gatewayPort = 8787;
+        s2.settings.gatewayToken = "gw-test";
+        Model.BalancePoint bp = new Model.BalancePoint();
+        bp.accountId = "c1"; bp.at = 1700000000000L; bp.balance = 3.25; bp.quotaLimit = 50; bp.quotaUsed = 12;
+        s2.history.add(bp);
+        Model.Store back = Model.Store.parse(s2.toJsonString());
+        eq("签到开关往返", back.accounts.get(0).checkin, true);
+        eq("签到天数往返", back.accounts.get(0).checkinStreak, 5);
+        eq("签到日期往返", back.accounts.get(0).checkinDay, "2026-12-12");
+        eq("脱敏掩码往返", back.settings.maskRules, 5L);
+        eq("自定义正则往返", back.settings.maskRegex, "\\d{6}");
+        eq("用量上限往返", back.settings.usageLimit, 2000000L);
+        eq("网关端口往返", back.settings.gatewayPort, 8787);
+        eq("网关口令往返", back.settings.gatewayToken, "gw-test");
+        eq("低余额往返", back.settings.lowBalance, 5.0);
+        eq("余额历史往返条数", back.history.size(), 1);
+        eq("余额历史数值往返", back.history.get(0).balance, 3.25);
+        eq("余额历史时间往返", back.history.get(0).at, 1700000000000L);
+        Model.Store fresh = Model.Store.parse("{}");
+        eq("老存档默认走默认掩码", fresh.maskMask(), FmtExt.DEFAULT_MASK);
+        eq("老存档默认端口", fresh.settings.gatewayPort, 3425);
+        eq("待签到数量", s2.pendingCheckins(), FmtExt.checkedToday("2026-12-12") ? 0 : 1);
+
+        System.out.println("== v2.16 模型路由组 ==");
+        Model.Store gs = new Model.Store();
+        Model.Provider gp1 = new Model.Provider("p1", "omniai", "https://sub.omniai.cc/v1");
+        Model.Provider gp2 = new Model.Provider("p2", "keyruo", "https://api.keyruo.com/v1");
+        gs.providers.add(gp1); gs.providers.add(gp2);
+        Model.Key a1 = new Model.Key("ka1", "p1", "sk-aaaaaaaaaaaaaaaa1111");
+        a1.status = Model.Key.ST_OK; a1.latency = 100;
+        Model.Key a2 = new Model.Key("ka2", "p1", "sk-bbbbbbbbbbbbbbbb2222");
+        a2.status = Model.Key.ST_OK; a2.latency = 200;
+        Model.Key a3 = new Model.Key("ka3", "p1", "sk-cccccccccccccccc3333");
+        a3.status = Model.Key.ST_BAD;
+        Model.Key b1 = new Model.Key("kb1", "p2", "sk-dddddddddddddddd4444");
+        b1.enabled = false;
+        Model.Key b2 = new Model.Key("kb2", "p2", "sk-eeeeeeeeeeeeeeee5555");
+        b2.status = Model.Key.ST_OK; b2.latency = 150;
+        gs.keys.add(a1); gs.keys.add(a2); gs.keys.add(a3); gs.keys.add(b1); gs.keys.add(b2);
+        gs.invalidate();
+        eq("自动编组数量", gs.seedGroups(), 2);
+        eq("重复调用不重复编", gs.seedGroups(), 0);
+        Model.RouteGroup g1 = gs.groups.get(0);
+        eq("组名取网关名", g1.name, "omniai");
+        eq("组内跳过失败密钥", g1.keyIds.size(), 2);
+        eq("主密钥是第一个可用", gs.groupPrimary(g1).id, "ka1");
+        eq("停用的密钥不进组", gs.groups.get(1).keyIds.size(), 1);
+        Model.Key nb = FmtExt.nextCandidate(gs.groupKeys(g1), "ka1");
+        eq("组内故障切换到下一把", nb.id, "ka2");
+        Model.Store gBack = Model.Store.parse(gs.toJsonString());
+        eq("路由组存档往返", gBack.groups.size(), 2);
+        eq("路由组密钥列表往返", gBack.groups.get(0).keyIds.size(), 2);
+        eq("路由组启用态往返", gBack.groups.get(0).enabled, true);
+        gBack.groups.get(0).enabled = false;
+        Model.Store gBack2 = Model.Store.parse(gBack.toJsonString());
+        eq("停用态能存住", gBack2.groups.get(0).enabled, false);
     }
 }

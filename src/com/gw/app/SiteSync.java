@@ -244,6 +244,32 @@ public class SiteSync {
     }
 
     /**
+     * 每日签到：按账号配置的路径 POST 一次，结果写回账号。
+     * 默认 /api/checkin（sub.omniai.cc 等站点的形式），可在账号卡片里改成自己的路径。
+     */
+    public static boolean checkin(Model.Account acc) {
+        String path = acc.checkinPath == null || acc.checkinPath.trim().isEmpty()
+                ? "/api/checkin" : acc.checkinPath.trim();
+        if (!path.startsWith("/")) path = "/" + path;
+        acc.checkinAt = System.currentTimeMillis();
+        try {
+            String t = ensureToken(acc);
+            Net.Res r = Net.send(acc.origin() + path, "POST", "{}", t, 20);
+            Object[] j = com.gw.app.FmtExt.judgeCheckin(r.http, r.body);
+            boolean ok = (Boolean) j[0];
+            acc.checkinStatus = String.valueOf(j[1]);
+            if (ok) {
+                acc.checkinStreak = com.gw.app.FmtExt.nextStreak(acc.checkinStreak, acc.checkinDay);
+                acc.checkinDay = com.gw.app.FmtExt.today();
+            }
+            return ok;
+        } catch (Exception e) {
+            acc.checkinStatus = "签到异常：" + (e.getMessage() == null ? "未知" : e.getMessage());
+            return false;
+        }
+    }
+
+    /**
      * 读取账号的用量统计。
      *
      * 站点前端的真实调用是 `GET /api/v1/usage/dashboard/stats`（**不带参数**），

@@ -68,6 +68,8 @@ public class M3 {
         private final ScrollView scroll;
         private View backstop;
         private boolean canceledOnTouch = true;
+        /** scrollBody 已经自己限过高度，autoHeight 不要再二次撑高 */
+        private boolean bodyLimited = false;
         private int maxBodyHeight = 0;
 
         private Sheet(Activity a) {
@@ -143,7 +145,7 @@ public class M3 {
                 int max = (int) (h * 0.92f);
                 Window w = dialog.getWindow();
                 if (w != null) w.setLayout(-1, max);
-                maxBodyHeight = (int) (h * 0.58f);
+                maxBodyHeight = (int) (h * 0.66f);
             } catch (Throwable ignored) {}
             return this;
         }
@@ -174,7 +176,14 @@ public class M3 {
             sc.addView(v, new LinearLayout.LayoutParams(-1, -2));
             // 限高，保证底部按钮始终可见（内容多的弹层必须用这个）
             int h = maxBodyHeight > 0 ? maxBodyHeight : U.dp(activity, 340);
+            // 内容矮时只占内容高度，避免弹层下方出现大片空白
+            int w = activity.getResources().getDisplayMetrics().widthPixels - U.dp(activity, 40);
+            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int want = v.getMeasuredHeight();
+            if (want > 0) h = Math.min(h, want + U.dp(activity, 2));
             content.addView(sc, U.lpm(activity, -1, h, 12));
+            bodyLimited = true;
             return this;
         }
 
@@ -204,6 +213,7 @@ public class M3 {
         public Sheet actions(String primary, Runnable onPrimary, String secondary, Runnable onSecondary) {
             footer.removeAllViews();
             if (primary == null || primary.isEmpty()) {
+                footer.setVisibility(View.VISIBLE);
                 TextView only = U.bold(activity, secondary == null || secondary.isEmpty() ? "关闭" : secondary,
                         13.5f, U.TEXT2);
                 only.setGravity(Gravity.CENTER);
@@ -252,6 +262,7 @@ public class M3 {
 
         /** 内容矮时弹层跟着内容走；内容高时最多占屏幕 74%，内部滚动 */
         private void autoHeight() {
+            if (bodyLimited) return;
             int w = activity.getResources().getDisplayMetrics().widthPixels
                     - U.dp(activity, 40);
             int maxH = (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.74f);

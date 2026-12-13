@@ -24,12 +24,14 @@ import android.widget.TextView;
 
 import com.gw.app.ui.AccountKeys;
 import com.gw.app.ui.DialogX;
+import com.gw.app.ui.GovView;
 import com.gw.app.ui.ImportSheet;
 import com.gw.app.ui.M3;
 import com.gw.app.ui.Metrics;
 import com.gw.app.ui.ModelList;
 import com.gw.app.ui.ScriptRunner;
 import com.gw.app.ui.ShareKit;
+import com.gw.app.ui.ToolsSheet;
 import com.gw.app.ui.U;
 
 import java.util.ArrayList;
@@ -57,6 +59,7 @@ public class MainActivity extends Activity {
     private static final int PAGE_EXPORT = 2;
     private static final int PAGE_ACCOUNTS = 4;
     private static final int PAGE_SETTINGS = 3;
+    private static final int PAGE_GOV = 5;    // 治理页（从设置页进入）
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean renderPending = false;
@@ -605,6 +608,11 @@ public class MainActivity extends Activity {
             }
         }
         sb.append('|');
+        for (Model.RouteGroup g : App.store.groups) {
+            sb.append(g.id).append(':').append(g.name).append(g.enabled ? "+" : "-")
+              .append(g.keyIds.size()).append(';');
+        }
+        sb.append('|');
         for (Model.Ping pg : App.store.pings) {
             sb.append(pg.providerId).append(':').append(pg.model).append('=')
               .append(pg.status).append('/').append(pg.latency).append(';');
@@ -677,6 +685,39 @@ public class MainActivity extends Activity {
             list.addView(row, U.lpm(this, -1, -2, 8));
             idx++;
         }
+
+        // 模型路由组（虚拟模型名 + 故障切换）
+        LinearLayout gcard = U.group(this);
+        gcard.setBackgroundResource(R.drawable.bg_card);
+        gcard.setPadding(U.dp(this, 14), U.dp(this, 12), U.dp(this, 14), U.dp(this, 12));
+        LinearLayout gh = U.row(this);
+        gh.setGravity(Gravity.CENTER_VERTICAL);
+        gh.addView(U.bold(this, "模型路由组", 12.5f, U.TEXT), U.lp(0, -2, 1f));
+        int gn = App.store.groups.size();
+        gh.addView(U.chip(this, gn == 0 ? "未生成" : gn + " 组",
+                gn == 0 ? U.TEXT2 : U.PRIMARY, gn == 0 ? U.CARD2 : U.ACCENT2));
+        gcard.addView(gh);
+        gcard.addView(U.tv(this, gn == 0
+                        ? "把同名模型的多把密钥编成一组，主密钥失败时自动切到下一把"
+                        : "同组主密钥失败即切换到下一把 · 客户端只填组名",
+                11f, U.TEXT3), U.lpm(this, -1, -2, 6));
+        for (Model.RouteGroup g : App.store.groups) {
+            if (!g.enabled) continue;
+            LinearLayout gr = U.row(this);
+            gr.setGravity(Gravity.CENTER_VERTICAL);
+            gr.addView(U.mono(this, g.name, 11.5f, U.TEXT2), U.lp(0, -2, 1f));
+            Model.Key gp = App.store.groupPrimary(g);
+            int cand = App.store.groupKeys(g).size();
+            gr.addView(U.tv(this, (gp == null ? "无可用" : "主 " + FmtExt.shortId(gp))
+                    + " · " + cand + " 把", 10.5f, gp == null ? U.BAD : U.TEXT3));
+            gcard.addView(gr, U.lpm(this, -1, -2, 7));
+        }
+        TextView gbtn = U.tv(this, gn == 0 ? "生成路由组 ›" : "管理路由组 ›", 11.5f, U.PRIMARY);
+        gbtn.setClickable(true);
+        gbtn.setPadding(0, U.dp(this, 9), 0, 0);
+        gbtn.setOnClickListener(v -> routeGroupsSheet());
+        gcard.addView(gbtn);
+        list.addView(gcard, U.lpm(this, -1, -2, 10));
 
         LinearLayout foot = U.group(this);
         foot.setPadding(U.dp(this, 4), U.dp(this, 12), U.dp(this, 4), U.dp(this, 6));
@@ -867,15 +908,19 @@ public class MainActivity extends Activity {
             return;
         }
 
-        if (page == PAGE_EXPORT || page == PAGE_SETTINGS || page == PAGE_ACCOUNTS) {
+        if (page == PAGE_EXPORT || page == PAGE_SETTINGS || page == PAGE_ACCOUNTS
+                || page == PAGE_GOV) {
             // 静态页：同一状态不重复重建
-            String key = "page:" + page + (page == PAGE_ACCOUNTS ? accountKey() : "");
+            String key = "page:" + page + (page == PAGE_ACCOUNTS
+                    ? accountKey() + "|low:" + App.store.settings.lowBalance
+                      + "|busy:" + pullAllBusy : "");
             if (key.equals(lastStructKey)) { lightRefresh(); return; }
             lastStructKey = key;
             rebuildCount++;
             list.removeAllViews();
             if (page == PAGE_EXPORT) fillExportPage();
             else if (page == PAGE_ACCOUNTS) fillAccountsPage();
+            else if (page == PAGE_GOV) fillGovPage();
             else fillSettingsPage();
             return;
         }
@@ -1218,7 +1263,27 @@ public class MainActivity extends Activity {
         g2.addView(divider());
         g2.addView(prefRow("导入后自动检测", App.store.settings.autoProbeOnImport,
                 (b, on) -> { App.store.settings.autoProbeOnImport = on; App.saveAsync(); }));
+        g2.addView(divider());
+        g2.addView(actionRow("低余额提醒：" + (App.store.settings.lowBalance <= 0
+                        ? "关闭" : money(App.store.settings.lowBalance) + " 以下提醒"),
+                R.drawable.ic_account, App.store.settings.lowBalance > 0, this::editLowBalance));
         list.addView(g2, U.lpm(this, -1, -2, 12));
+
+        list.addView(U.section(this, "治理与用量"), hpad(4, 22, 4, 0));
+        LinearLayout gv = U.group(this);
+        gv.addView(actionRow("用量治理（余额 / 签到 / 热力图）", R.drawable.ic_bolt, false,
+                () -> setPage(PAGE_GOV)));
+        gv.addView(divider());
+        gv.addView(actionRow("客户端接入（网关地址与口令）", R.drawable.ic_open, false,
+                () -> ToolsSheet.gateway(this)));
+        gv.addView(divider());
+        gv.addView(actionRow("隐私脱敏：" + maskSummary(), R.drawable.ic_key, false,
+                () -> ToolsSheet.mask(this, () -> { lastStructKey = null; render(); })));
+        gv.addView(divider());
+        gv.addView(actionRow("用量上限：" + (App.store.settings.usageLimit <= 0 ? "关闭"
+                        : Fmt.tok(App.store.settings.usageLimit)), R.drawable.ic_bolt, false,
+                () -> ToolsSheet.usageLimit(this, () -> { lastStructKey = null; render(); })));
+        list.addView(gv, U.lpm(this, -1, -2, 8));
 
         list.addView(U.section(this, "数据"), hpad(4, 22, 4, 0));
         LinearLayout g3 = U.group(this);
@@ -1264,6 +1329,157 @@ public class MainActivity extends Activity {
                 hpad(6, 18, 6, 0));
     }
 
+    /* ================== 治理页（用量 / 签到 / 切换 / 热力图 / 脱敏） ================== */
+
+    private String maskSummary() {
+        long m = App.store.maskMask();
+        int on = 0;
+        for (int i = 0; i < FmtExt.RULE_NAMES.length; i++) if (FmtExt.ruleOn(m, i)) on++;
+        return on + " 条规则" + (FmtExt.validRegex(App.store.settings.maskRegex) ? " + 正则" : "");
+    }
+
+    private void fillGovPage() {
+        GovView.fill(this, list, new GovView.Act() {
+            public void openCheckin() { openCheckinSheet(); }
+            public void openFallback() { ToolsSheet.fallback(MainActivity.this); }
+            public void openGateway() { ToolsSheet.gateway(MainActivity.this); }
+            public void openMask() {
+                ToolsSheet.mask(MainActivity.this, () -> { lastStructKey = null; render(); });
+            }
+            public void openUsageLimit() {
+                ToolsSheet.usageLimit(MainActivity.this, () -> { lastStructKey = null; render(); });
+            }
+        });
+        list.addView(button("返回设置", R.drawable.ic_settings, v -> setPage(PAGE_SETTINGS)),
+                hpad(16, 14, 16, 24));
+    }
+
+    /**
+     * 路由组面板：每个组显示主 / 备用密钥与切换情况，可一键检测主密钥、
+     * 生成组、启用停用。所有改动只在本机，不影响站点。
+     */
+    private void routeGroupsSheet() {
+        LinearLayout box = U.group(this);
+        if (App.store.groups.isEmpty()) {
+            box.addView(U.tv(this, "按网关把可用密钥编成一组：组名就是客户端要填的模型名，"
+                    + "主密钥失败时自动切到下一把。", 11.5f, U.TEXT3));
+        }
+        for (final Model.RouteGroup g : App.store.groups) {
+            LinearLayout c = U.col(this);
+            c.setPadding(U.dp(this, 12), U.dp(this, 11), U.dp(this, 12), U.dp(this, 11));
+            c.setBackground(U.rr(U.CARD2, 12, this));
+            LinearLayout h = U.row(this);
+            h.setGravity(Gravity.CENTER_VERTICAL);
+            h.addView(U.mono(this, g.name, 12.5f, U.TEXT), U.lp(0, -2, 1f));
+            h.addView(U.chip(this, g.enabled ? "启用" : "停用",
+                    g.enabled ? U.OK : U.TEXT3, g.enabled ? U.OK_BG : U.CARD2));
+            c.addView(h);
+
+            List<Model.Key> ks = App.store.groupKeys(g);
+            Model.Key main = App.store.groupPrimary(g);
+            String line = main == null ? "没有可用密钥（全被停用或检测失败）"
+                    : "主 " + GovView.keyLabel(main) + " · " + FmtExt.shortId(main)
+                      + " · " + U.fmtMs(main.latency);
+            c.addView(U.tv(this, line, 11f, main == null ? U.BAD : U.TEXT2), U.lpm(this, -1, -2, 6));
+            StringBuilder alt = new StringBuilder();
+            for (int i = 1; i < ks.size(); i++) {
+                if (alt.length() > 0) alt.append(" · ");
+                alt.append(i + 1).append(". ").append(FmtExt.shortId(ks.get(i)));
+            }
+            if (alt.length() > 0) {
+                c.addView(U.tv(this, "备用顺序：" + alt, 10.5f, U.TEXT3), U.lpm(this, -1, -2, 4));
+            }
+            if (!g.lastNote.isEmpty()) {
+                c.addView(U.tv(this, g.lastNote, 10.5f, U.TEXT3), U.lpm(this, -1, -2, 4));
+            }
+
+            LinearLayout ops = U.row(this);
+            ops.setPadding(0, U.dp(this, 8), 0, 0);
+            TextView test = U.tv(this, "检测主密钥", 11f, U.PRIMARY);
+            test.setClickable(true);
+            test.setOnClickListener(v -> {
+                if (main != null) testModelsForKey(App.store.provider(main.providerId), main,
+                        ModelList.models(main.providerId));
+            });
+            ops.addView(test, U.lp(0, -2, 1f));
+            TextView tog = U.tv(this, g.enabled ? "停用此组" : "启用此组", 11f, U.TEXT2);
+            tog.setClickable(true);
+            tog.setOnClickListener(v -> {
+                g.enabled = !g.enabled;
+                App.saveAsync();
+                lastStructKey = null;
+                render();
+                U.toast(this, g.enabled ? "已启用 " + g.name : "已停用 " + g.name);
+            });
+            ops.addView(tog);
+            c.addView(ops);
+            box.addView(c, U.lpm(this, -1, -2, 8));
+        }
+
+        M3.Sheet sh = M3.Sheet.build(this).limitHeight().title("模型路由组").scrollBody(box);
+        if (App.store.groups.isEmpty()) {
+            sh.actions("生成路由组", () -> {
+                int n = App.store.seedGroups();
+                App.saveAsync();
+                sh.dismiss();
+                lastStructKey = null;
+                render();
+                U.toast(this, n > 0 ? "已生成 " + n + " 个路由组" : "没有可编组的密钥");
+            }, "关闭", sh::dismiss);
+        } else {
+            sh.actions("", null, "关闭", sh::dismiss);
+        }
+        sh.show();
+    }
+
+    /** 签到面板 → 一键签到（串行，逐个账号） */
+    private void openCheckinSheet() {
+        ToolsSheet.checkin(this, new ToolsSheet.OnCheckin() {
+            public void runAll() { runCheckins(null); }
+            public void runOne(Model.Account a) { runCheckins(a); }
+        });
+    }
+
+    private void runCheckins(final Model.Account only) {
+        List<Model.Account> targets = new ArrayList<>();
+        if (only != null) {
+            targets.add(only);
+        } else {
+            for (Model.Account a : App.store.accounts) {
+                if (a.checkin && !FmtExt.checkedToday(a.checkinDay)) targets.add(a);
+            }
+            if (targets.isEmpty()) {
+                for (Model.Account a : App.store.accounts) if (a.checkin) targets.add(a);
+            }
+        }
+        if (targets.isEmpty()) {
+            U.toast(this, "没有启用签到的账号，先在面板里勾选");
+            return;
+        }
+        U.toast(this, "开始签到 " + targets.size() + " 个账号…");
+        new Thread(() -> {
+            int ok = 0;
+            StringBuilder err = new StringBuilder();
+            for (int i = 0; i < targets.size(); i++) {
+                Model.Account a = targets.get(i);
+                boolean r = SiteSync.checkin(a);
+                if (r) ok++;
+                else err.append(a.label()).append("：").append(a.checkinStatus).append('\n');
+                try { Thread.sleep(400); } catch (InterruptedException ignored) {}
+            }
+            final int okN = ok;
+            final String errS = err.toString().trim();
+            runOnUiThread(() -> {
+                lastStructKey = null;
+                render();
+                U.toast(this, "签到完成 " + okN + "/" + targets.size());
+                if (!errS.isEmpty()) {
+                    M3.message(this, "部分账号签到失败", errS, "知道了");
+                }
+            });
+        }).start();
+    }
+
     /* ================== 账号页（站点登录 → 自动抓取密钥） ================== */
 
     /** 账号页的结构指纹：状态变了才重建 */
@@ -1282,7 +1498,9 @@ public class MainActivity extends Activity {
               .append(':').append(a.statCacheTokens).append(':').append(a.statRequests)
               .append(':').append(a.statTotalCost).append(':').append(a.statAvgLatency)
               .append(':').append(a.statAt)
-              .append(':').append(a.statError).append('|');
+              .append(':').append(a.statError)
+              .append(':').append(a.balance).append(':').append(App.store.historyOf(a.id).size())
+              .append('|');
             // 该账号下密钥的状态也要纳入，否则「可用 3 个」不会跟着检测结果变
             for (Model.Key k : App.store.keysOf(providerIdOf(a))) {
                 sb.append(k.id).append(',').append(k.status).append(',')
@@ -1298,6 +1516,9 @@ public class MainActivity extends Activity {
 
     private void fillAccountsPage() {
         LayoutInflater inf = LayoutInflater.from(this);
+
+        View lowBanner = lowBalanceBanner();
+        if (lowBanner != null) list.addView(lowBanner, U.lpm(this, -1, -2, 8));
 
         LinearLayout intro = U.group(this);
         intro.setPadding(U.dp(this, 16), U.dp(this, 14), U.dp(this, 16), U.dp(this, 14));
@@ -1329,6 +1550,8 @@ public class MainActivity extends Activity {
         }
 
         list.addView(accountsOverview(), U.lpm(this, -1, -2, 10));
+        list.addView(balanceCard(), U.lpm(this, -1, -2, 8));
+        list.addView(pullAllRow(), U.lpm(this, -1, -2, 8));
 
         // 站点分类：同一站点的账号归在一起（站点标题 + 该类统计 + 账号卡片）
         LinkedHashMap<String, List<Model.Account>> bySite = new LinkedHashMap<>();
@@ -1390,6 +1613,184 @@ public class MainActivity extends Activity {
         }
         if (t.tokens == 0 && t.in == 0 && t.out == 0) t.any = false;
         return t;
+    }
+
+    /** 余额统计卡：各账号余额合计 + 走势图（自绘） */
+    private View balanceCard() {
+        double total = 0;
+        int withBal = 0, unlimitedQuota = 0;
+        double quota = 0, used = 0;
+        List<Model.BalancePoint> all = new ArrayList<>();
+        for (Model.Account a : App.store.accounts) {
+            if (a.balance >= 0) { total += a.balance; withBal++; }
+            if (a.quotaLimit > 0) { quota += a.quotaLimit; used += Math.max(0, a.quotaUsed); }
+            else if (a.statOk || a.balance >= 0) unlimitedQuota++;
+            all.addAll(App.store.historyOf(a.id));
+        }
+        all.sort((x, y) -> Long.compare(x.at, y.at));
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(U.rr(U.CARD, 12, this));
+        box.setPadding(U.dp(this, 12), U.dp(this, 11), U.dp(this, 12), U.dp(this, 12));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = U.bold(this, "余额统计", 12.5f, U.TEXT);
+        t.setMaxLines(1);
+        head.addView(t, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView sub = U.tv(this, withBal == 0 ? "还没有余额数据"
+                : (all.size() >= 2 ? "最近 " + App.ts(all.get(all.size() - 1).at) + " 记录" : "累计 " + withBal + " 个账号"),
+                9.5f, U.TEXT3);
+        sub.setMaxLines(1);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        sub.setGravity(Gravity.END);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        slp.leftMargin = U.dp(this, 8);
+        head.addView(sub, slp);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
+        hlp.bottomMargin = U.dp(this, 8);
+        box.addView(head, hlp);
+
+        // 大数字：余额合计 + 额度合计
+        View[] cells = new View[]{
+                Metrics.box(this, "余额合计", withBal == 0 ? "—" : Metrics.money(total),
+                        withBal == 0 ? "同步后自动获取" : withBal + " 个账号有余额", U.OK),
+                Metrics.box(this, "额度合计",
+                        quota > 0 ? Metrics.money(Math.max(0, quota - used)) + " / " + Metrics.money(quota)
+                                : (unlimitedQuota > 0 ? unlimitedQuota + " 个不限量" : "—"),
+                        quota > 0 ? "剩余 / 总额" : null, U.PRIMARY),
+        };
+        box.addView(Metrics.grid(this, cells));
+
+        com.gw.app.ui.Sparkline chart =
+                com.gw.app.ui.Sparkline.of(this, all, 96)
+                        .emptyText("再同步几次（或点下面的「一键拉取」）就会有余额走势");
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, U.dp(this, 96));
+        clp.topMargin = U.dp(this, 10);
+        box.addView(chart, clp);
+        return box;
+    }
+
+    /** 「一键拉取」：串行拉取所有账号的余额、额度、密钥与统计 */
+    private View pullAllRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setWeightSum(2f);
+
+        TextView all = U.bold(this, pullAllBusy ? "拉取中…" : "一键拉取全部", 12.5f, 0xFF10141A);
+        all.setGravity(Gravity.CENTER);
+        all.setBackground(U.rr(U.PRIMARY, 12, this));
+        all.setPadding(0, U.dp(this, 11), 0, U.dp(this, 11));
+        all.setClickable(true);
+        all.setOnClickListener(v -> pullAllAccounts(false));
+        row.addView(all, new LinearLayout.LayoutParams(0, -2, 1.15f));
+
+        TextView only = U.tv(this, "只拉余额/额度", 12f, U.PRIMARY);
+        only.setGravity(Gravity.CENTER);
+        only.setBackground(U.rr(U.CARD2, 12, this));
+        only.setPadding(0, U.dp(this, 11), 0, U.dp(this, 11));
+        only.setClickable(true);
+        only.setOnClickListener(v -> pullAllAccounts(true));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp.leftMargin = U.dp(this, 8);
+        row.addView(only, lp);
+        return row;
+    }
+
+    private boolean pullAllBusy = false;
+
+    /**
+     * 一键拉取所有账号。
+     * @param lightOnly true = 只拉余额/额度（快），false = 连密钥与统计一起拉
+     */
+    private void pullAllAccounts(final boolean lightOnly) {
+        if (pullAllBusy) { U.toast(this, "正在拉取中…"); return; }
+        if (App.store.accounts.isEmpty()) { U.toast(this, "还没有站点账号"); return; }
+        pullAllBusy = true;
+        lastStructKey = null;
+        render();
+        final int n = App.store.accounts.size();
+        U.toast(this, "开始拉取 " + n + " 个账号" + (lightOnly ? "的余额/额度…" : "（含密钥与统计）…"));
+        new Thread(() -> {
+            int ok = 0, fail = 0;
+            StringBuilder errs = new StringBuilder();
+            for (int i = 0; i < n; i++) {
+                Model.Account a = App.store.accounts.get(i);
+                try {
+                    boolean got;
+                    if (lightOnly) {
+                        got = SiteSync.fetchBalance(a);
+                        if (got) App.store.recordBalance(a);
+                    } else {
+                        SiteSync.Result r = SiteSync.sync(App.store, a);
+                        got = r != null && r.ok;
+                        if (!got && r != null && r.error != null) {
+                            errs.append(a.label()).append("：").append(r.error).append('\n');
+                        }
+                    }
+                    if (got) ok++; else fail++;
+                } catch (Exception e) {
+                    fail++;
+                    errs.append(a.label()).append("：").append(e.getMessage()).append('\n');
+                }
+                App.saveAsync();
+                final int done = i + 1;
+                runOnUiThread(() -> {
+                    lastStructKey = null;
+                    render();
+                    U.toast(this, "已拉取 " + done + " / " + n);
+                });
+                if (i < n - 1) {
+                    try { Thread.sleep(500); } catch (InterruptedException ignored) {}
+                }
+            }
+            final int fok = ok, ffail = fail;
+            final String ferr = errs.toString();
+            runOnUiThread(() -> {
+                pullAllBusy = false;
+                lastStructKey = null;
+                render();
+                U.toast(this, "拉取完成：成功 " + fok + (ffail > 0 ? " · 失败 " + ffail : ""));
+                if (ffail > 0 && !ferr.isEmpty()) showPullErrors(ferr);
+            });
+        }, "pull-all").start();
+    }
+
+    /** 单个账号：拉余额 + 额度 + 统计（不动密钥） */
+    private void pullOneAccount(final Model.Account a) {
+        U.toast(this, "正在拉取 " + a.label() + " …");
+        new Thread(() -> {
+            boolean bal = false;
+            try { bal = SiteSync.fetchBalance(a); } catch (Exception ignored) {}
+            if (bal) App.store.recordBalance(a);
+            boolean stat = false;
+            try { stat = SiteSync.fetchUsageStats(a); } catch (Exception ignored) {}
+            final boolean fb = bal, fs = stat;
+            App.saveAsync();
+            runOnUiThread(() -> {
+                lastStructKey = null;
+                render();
+                U.toast(this, (fb ? "余额 " + money(a.balance) : "余额没取到")
+                        + " · " + (fs ? "统计已更新" : "统计未取到"));
+            });
+        }, "pull-one").start();
+    }
+
+    /** 拉取失败原因（哪些账号没取到） */
+    private void showPullErrors(String errs) {
+        TextView tv = U.tv(this, errs, 11f, U.TEXT2);
+        tv.setLineSpacing(U.dp(this, 2), 1f);
+        android.widget.ScrollView sc = new android.widget.ScrollView(this);
+        sc.addView(tv);
+        M3.Sheet sh = M3.Sheet.build(this).title("这些账号没拉取成功")
+                .subtitle("多半是登录态过期，展开账号点「保存并同步」重新登录即可")
+                .body(sc);
+        sh.actions("知道了", sh::dismiss, "", null);
+        sh.show();
     }
 
     /** 站点分类标题：站点域名 + 该站点的账号数 / 密钥数 / Token 合计 */
@@ -1665,7 +2066,7 @@ public class MainActivity extends Activity {
 
         if (!open) {
             TextView bal = U.bold(this, a.balance >= 0 ? money(a.balance) : "—", 13f,
-                    a.balance >= 0 ? U.OK : U.TEXT3);
+                    a.balance < 0 ? U.TEXT3 : (isLowBalance(a) ? U.BAD : U.OK));
             bal.setMaxLines(1);
             bal.setGravity(Gravity.END);
             side.addView(bal);
@@ -1814,13 +2215,57 @@ public class MainActivity extends Activity {
         card.addView(keyHead, hpad(0, 14, 0, 6));
         card.addView(accountKeyList(a, pid, ownKeys));
 
+        // ---------- 每日签到（按账号开关） ----------
+        LinearLayout ck = new LinearLayout(this);
+        ck.setOrientation(LinearLayout.VERTICAL);
+        ck.setPadding(0, U.dp(this, 12), 0, 0);
+        LinearLayout ckRow = new LinearLayout(this);
+        ckRow.setOrientation(LinearLayout.HORIZONTAL);
+        ckRow.setGravity(Gravity.CENTER_VERTICAL);
+        ckRow.addView(U.bold(this, "每日签到", 12.5f, U.TEXT), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        String ckState = FmtExt.checkedToday(a.checkinDay)
+                ? "今天已签到" + (a.checkinStreak > 0 ? " · 连续 " + a.checkinStreak + " 天" : "")
+                : (a.checkinStreak > 0 ? "连续 " + a.checkinStreak + " 天 · 今天未签到" : "今天未签到");
+        ckRow.addView(U.chip(this, a.checkin ? "已启用" : "未启用",
+                a.checkin ? U.PRIMARY : U.TEXT3, a.checkin ? U.ACCENT2 : U.CARD2));
+        LinearLayout.LayoutParams cklp = new LinearLayout.LayoutParams(-2, -2);
+        cklp.rightMargin = U.dp(this, 7);
+        ckRow.addView(U.tv(this, ckState, 10.5f,
+                FmtExt.checkedToday(a.checkinDay) ? U.OK : U.TEXT3));
+        ck.addView(ckRow);
+        LinearLayout ckOps = new LinearLayout(this);
+        ckOps.setOrientation(LinearLayout.HORIZONTAL);
+        ckOps.setGravity(Gravity.CENTER_VERTICAL);
+        ckOps.setPadding(0, U.dp(this, 8), 0, 0);
+        TextView ckToggle = U.tv(this, a.checkin ? "关闭定向签到" : "启用定向签到", 11f, U.PRIMARY);
+        ckToggle.setClickable(true);
+        ckToggle.setOnClickListener(v -> {
+            a.checkin = !a.checkin;
+            App.saveAsync();
+            lastStructKey = null;
+            render();
+        });
+        ckOps.addView(ckToggle, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView ckNow = U.tv(this, "立即签到 ›", 11f, U.PRIMARY);
+        ckNow.setClickable(true);
+        ckNow.setOnClickListener(v -> runCheckins(a));
+        ckOps.addView(ckNow);
+        ck.addView(ckOps);
+        if (a.checkinStatus != null && !a.checkinStatus.isEmpty()) {
+            ck.addView(U.tv(this, a.checkinStatus, 10.5f, U.TEXT3), hpad(0, 4, 0, 0));
+        }
+        card.addView(ck);
+
         // ---------- 余额 / 额度 ----------
         LinearLayout stats = new LinearLayout(this);
         stats.setOrientation(LinearLayout.HORIZONTAL);
         stats.setPadding(0, U.dp(this, 12), 0, 0);
         boolean any = false;
         if (a.balance >= 0) {
-            stats.addView(statBox("账户余额", money(a.balance), U.OK));
+            stats.addView(statBox("账户余额", money(a.balance),
+                    isLowBalance(a) ? U.BAD : U.OK));
             any = true;
         }
         if (a.quotaLimit > 0) {
@@ -1839,6 +2284,20 @@ public class MainActivity extends Activity {
             any = true;
         }
         if (any) card.addView(stats);
+
+        // 单账号余额走势（有 2 个以上快照才画）
+        List<Model.BalancePoint> hist = App.store.historyOf(a.id);
+        if (hist.size() >= 2) {
+            LinearLayout hb = new LinearLayout(this);
+            hb.setOrientation(LinearLayout.VERTICAL);
+            hb.setPadding(0, U.dp(this, 10), 0, 0);
+            hb.addView(U.tv(this, "余额走势（" + hist.size() + " 次记录）", 10f, U.TEXT3));
+            com.gw.app.ui.Sparkline sp = com.gw.app.ui.Sparkline.of(this, hist, 64);
+            LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(-1, U.dp(this, 64));
+            splp.topMargin = U.dp(this, 2);
+            hb.addView(sp, splp);
+            card.addView(hb);
+        }
 
         if (a.balAt > 0 || (any && a.balance < 0)) {
             String bt = a.balance >= 0
@@ -1917,11 +2376,15 @@ public class MainActivity extends Activity {
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
         row1.setPadding(0, U.dp(this, 10), 0, 0);
-        row1.setWeightSum(2f);
+        row1.setWeightSum(3f);
         row1.addView(button("保存并同步", R.drawable.ic_sync, v -> {
             if (!applyAccountEdits(a, edSite, edMail, edPass, edNote)) return;
             editAccountInlineSaved(a);
         }), weightOnly());
+        row1.addView(button("刷新余额", R.drawable.ic_sync, v -> {
+            if (!applyAccountEdits(a, edSite, edMail, edPass, edNote)) return;
+            pullOneAccount(a);
+        }), weightMargin(8));
         row1.addView(button("查看密钥", R.drawable.ic_key, v -> {
             if (pid.isEmpty()) { U.toast(this, "这个账号还没同步过"); return; }
             AccountKeys.show(this, a);
@@ -2846,6 +3309,84 @@ public class MainActivity extends Activity {
     private interface OnInt { void on(int value); }
 
     /** 开关行：文字 + M3 Switch（自绘，不用原生 CheckBox） */
+    /** 低余额阈值（0 = 关闭） */
+    private void editLowBalance() {
+        LinearLayout box = U.group(this);
+        box.addView(U.tv(this, "余额低于这个数值时，账号卡片标红并在顶部提示。填 0 关闭提醒。", 11.5f, U.TEXT3));
+        final EditText et = DialogX.field(this, "例如 5（美元）",
+                App.store.settings.lowBalance <= 0 ? "" : String.valueOf(App.store.settings.lowBalance), false);
+        et.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        box.addView(et, hpad(0, 10, 0, 0));
+        LinearLayout quick = new LinearLayout(this);
+        quick.setOrientation(LinearLayout.HORIZONTAL);
+        quick.setPadding(0, U.dp(this, 8), 0, 0);
+        String[] presets = {"关闭", "$1", "$5", "$10"};
+        double[] vals = {0, 1, 5, 10};
+        for (int i = 0; i < presets.length; i++) {
+            final double v = vals[i];
+            TextView b = U.tv(this, presets[i], 11.5f, U.PRIMARY);
+            b.setGravity(Gravity.CENTER);
+            b.setBackground(U.rr(U.CARD2, 9, this));
+            b.setPadding(0, U.dp(this, 7), 0, U.dp(this, 7));
+            b.setClickable(true);
+            b.setOnClickListener(x -> et.setText(v <= 0 ? "0" : String.valueOf(v)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            lp.leftMargin = U.dp(this, i == 0 ? 0 : 6);
+            quick.addView(b, lp);
+        }
+        box.addView(quick);
+        M3.Sheet sh = M3.Sheet.build(this).title("低余额提醒").body(box);
+        sh.actions("保存", () -> {
+            try {
+                App.store.settings.lowBalance = Double.parseDouble(et.getText().toString().trim());
+            } catch (Exception e) {
+                App.store.settings.lowBalance = 0;
+            }
+            App.saveAsync();
+            sh.dismiss();
+            lastStructKey = null;
+            render();
+            U.toast(this, App.store.settings.lowBalance > 0
+                    ? "低于 " + money(App.store.settings.lowBalance) + " 时提醒" : "已关闭低余额提醒");
+        }, "取消", sh::dismiss);
+        sh.show();
+    }
+
+    /** 低余额的账号（用于顶部提示与卡片标红） */
+    private boolean isLowBalance(Model.Account a) {
+        double th = App.store.settings.lowBalance;
+        return th > 0 && a.balance >= 0 && a.balance < th;
+    }
+
+    /** 顶部提示条：有账号余额低于阈值时出现 */
+    private View lowBalanceBanner() {
+        List<Model.Account> low = new ArrayList<>();
+        for (Model.Account a : App.store.accounts) if (isLowBalance(a)) low.add(a);
+        if (low.isEmpty()) return null;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setBackground(U.rr(U.WARN_BG, 12, this));
+        box.setPadding(U.dp(this, 12), U.dp(this, 10), U.dp(this, 12), U.dp(this, 10));
+        TextView ic = U.tv(this, "!", 13f, U.WARN);
+        ic.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(ic);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < low.size() && i < 3; i++) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(low.get(i).label()).append(' ').append(money(low.get(i).balance));
+        }
+        if (low.size() > 3) sb.append(" 等 ").append(low.size()).append(" 个");
+        TextView t = U.tv(this, "余额偏低（低于 " + money(App.store.settings.lowBalance) + "）：" + sb,
+                11f, U.WARN);
+        t.setMaxLines(2);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp.leftMargin = U.dp(this, 8);
+        box.addView(t, lp);
+        return box;
+    }
+
     private View prefRow(String label, boolean value, OnBool cb) {
         return prefRowWithSub(label, null, value, cb);
     }
