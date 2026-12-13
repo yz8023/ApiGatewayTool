@@ -873,8 +873,8 @@ public class MainActivity extends Activity {
                 });
     }
 
-    /** 测试用：立即重绘 */
-    public void renderNow() { render(); }
+    /** 测试用：立即重绘（强制，不走结构指纹缓存） */
+    public void renderNow() { lastStructKey = null; render(); }
 
     /** 测试用：展开账号页的「详细统计 / 余额走势」 */
     public void showMoreStatsForTest() { accountsMore = true; lastStructKey = null; render(); }
@@ -1111,6 +1111,13 @@ public class MainActivity extends Activity {
         // 智能提示的内容也要纳入指纹，否则提示变了列表却不重绘
         List<com.gw.app.ui.GovLogic.Tip> tips0 = GovView.tips();
         if (!tips0.isEmpty()) sb.append("tip:").append(tips0.get(0).title).append('|');
+        // 账号卡片：展开态 + 当前页签 + 余额/错误都要进指纹，否则切页签不重绘
+        for (Model.Account a : App.store.accounts) {
+            sb.append("acc:").append(a.id).append(':').append(a.expanded ? 'o' : 'c')
+              .append(':').append(a.tab).append(':').append(a.balance).append(':')
+              .append(a.stayLoggedIn ? 'y' : 'n').append(a.autoSync ? 'y' : 'n')
+              .append(':').append(a.lastError == null ? "" : a.lastError).append('|');
+        }
         for (Model.Provider p : App.store.providers) {
             List<Model.Key> ks = App.store.keysOf(p.id);
             sb.append(p.id).append(':').append(p.name).append(',').append(p.url)
@@ -2342,6 +2349,33 @@ public class MainActivity extends Activity {
         return box;
     }
 
+    private static String shortText(String t, int max) {
+        if (t == null) return "";
+        return t.length() <= max ? t : t.substring(0, max) + "…";
+    }
+
+    /** 四宫格小格：标签 / 数值 / 一行备注（备注可为 null） */
+    private View statBox2(String label, String value, int color, String sub) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(U.rr(U.CARD2, 10, this));
+        box.setPadding(U.dp(this, 11), U.dp(this, 9), U.dp(this, 11), U.dp(this, 9));
+        TextView l = U.tv(this, label, 10f, U.TEXT3);
+        l.setMaxLines(1);
+        box.addView(l);
+        TextView v = U.bold(this, value, 14f, color);
+        v.setMaxLines(1);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        box.addView(v, hpad(0, 2, 0, 0));
+        if (sub != null && !sub.isEmpty()) {
+            TextView s2 = U.tv(this, sub, 9.5f, U.TEXT3);
+            s2.setMaxLines(1);
+            s2.setEllipsize(TextUtils.TruncateAt.END);
+            box.addView(s2, hpad(0, 2, 0, 0));
+        }
+        return box;
+    }
+
     /** 小胶囊标签 */
     private TextView pill(String text, int color) {
         TextView t = U.tv(this, text, 10.5f, color);
@@ -2675,216 +2709,220 @@ public class MainActivity extends Activity {
             return card;
         }
 
-        // ================= 以下只在展开时出现 =================
-        // ---------- 备注 ----------
+        // ================= 展开后：卡内分页，一次只看一块 =================
+        card.addView(accountTabs(a));
+
+        // 展开后仍保留一行最重要的动作，不用来回切页
+        LinearLayout quick = new LinearLayout(this);
+        quick.setOrientation(LinearLayout.HORIZONTAL);
+        quick.setPadding(0, U.dp(this, 10), 0, 0);
+        quick.setWeightSum(2f);
+        TextView sync = U.bold(this, a.stayLoggedIn ? "同步 / 刷新" : "登录并同步", 12f, U.onPrimary());
+        sync.setGravity(Gravity.CENTER);
+        sync.setBackground(U.rr(U.PRIMARY, 10, this));
+        sync.setPadding(0, U.dp(this, 10), 0, U.dp(this, 10));
+        sync.setClickable(true);
+        sync.setOnClickListener(v -> pullOneAccount(a));
+        quick.addView(sync, weightOnly());
+        TextView keysBtn = U.bold(this, "查看密钥", 12f, U.PRIMARY);
+        keysBtn.setGravity(Gravity.CENTER);
+        keysBtn.setBackground(U.rr(U.CARD2, 10, this));
+        keysBtn.setPadding(0, U.dp(this, 10), 0, U.dp(this, 10));
+        keysBtn.setClickable(true);
+        keysBtn.setOnClickListener(v -> {
+            if (pid.isEmpty()) { U.toast(this, "这个账号还没同步过"); return; }
+            AccountKeys.show(this, a);
+        });
+        quick.addView(keysBtn, weightMargin(8));
+        card.addView(quick);
+
+        if (a.tab == TAB_ACC_INFO) {
+            card.addView(accountInfoBlock(a, pid, kTotal, kOk, kQuota, kUsed));
+        } else if (a.tab == TAB_ACC_STATS) {
+            // 统计页只要数据，不再重复一遍空密钥清单
+            card.addView(accountStatBlock(a), hpad(0, 12, 0, 0));
+        } else if (a.tab == TAB_ACC_KEYS) {
+            card.addView(accountKeysBlock(a, pid));
+        } else if (a.tab == TAB_ACC_CFG) {
+            card.addView(accountConfigBlock(a, in));
+        }
+        return card;
+    }
+
+    /* ---------- 账号卡片里的三个小页签 ---------- */
+    private static final int TAB_ACC_INFO = 0, TAB_ACC_KEYS = 1, TAB_ACC_STATS = 2, TAB_ACC_CFG = 3;
+
+    /** 页签：概览 / 密钥 / 统计 / 设置，点一下就换内容，卡片高度不再失控 */
+    private View accountTabs(final Model.Account a) {
+        String[] names = {"概览", "密钥", "统计", "设置"};
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBackground(U.rr(U.CARD2, 10, this));
+        row.setPadding(U.dp(this, 3), U.dp(this, 3), U.dp(this, 3), U.dp(this, 3));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.topMargin = U.dp(this, 10);
+        for (int i = 0; i < names.length; i++) {
+            final int idx = i;
+            boolean on = a.tab == i;
+            TextView t = U.bold(this, names[i], 11.5f, on ? U.TEXT : U.TEXT3);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, U.dp(this, 7), 0, U.dp(this, 7));
+            if (on) t.setBackground(U.rr(U.CARD, 8, this));
+            t.setClickable(true);
+            t.setOnClickListener(v -> {
+                a.tab = idx;
+                App.saveAsync();
+                lastStructKey = null;
+                render();
+            });
+            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        row.setLayoutParams(rlp);
+        return row;
+    }
+
+    /** 概览页：余额/额度/用量 + 登录方式一句话（不再堆开关） */
+    private View accountInfoBlock(final Model.Account a, String pid, int kTotal, int kOk,
+                                  double kQuota, double kUsed) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, U.dp(this, 10), 0, 0);
+
+        // 一句人话：这个号现在能干什么
+        String verdict;
+        int vcolor;
+        if (a.lastError != null && !a.lastError.isEmpty()) {
+            verdict = "同步失败：" + shortText(a.lastError, 34) + " · 去「设置」改账号密码后重试";
+            vcolor = U.BAD;
+        } else if (a.statError != null && !a.statError.isEmpty()) {
+            verdict = "用量统计没取到：" + shortText(a.statError, 30) + " · 去「设置」重试";
+            vcolor = U.WARN;
+        } else if (kTotal == 0) {
+            verdict = "还没有密钥 · 点「同步 / 刷新」拉一次";
+            vcolor = U.WARN;
+        } else if (kOk == 0) {
+            verdict = kTotal + " 个密钥都不可用 · 去「密钥」看原因，或「统计」看是否余额不足";
+            vcolor = U.BAD;
+        } else {
+            verdict = "这个号能用：" + kOk + "/" + kTotal + " 个密钥可用"
+                    + (a.balance >= 0 ? " · 余额 " + money(a.balance) : "");
+            vcolor = U.OK;
+        }
+        TextView v = U.tv(this, verdict, 11f, vcolor);
+        v.setMaxLines(2);
+        box.addView(v);
+
+        View[] cells = new View[]{
+                statBox2("余额", a.balance >= 0 ? money(a.balance) : "—",
+                        a.balance >= 0 ? (isLowBalance(a) ? U.BAD : U.OK) : U.TEXT3,
+                        a.balAt > 0 ? App.ts(a.balAt) + " 更新" : null),
+                statBox2("可用密钥", kOk + " / " + kTotal, kOk > 0 ? U.OK : U.BAD,
+                        a.syncedAt > 0 ? "同步于 " + App.ts(a.syncedAt) : "还没同步过"),
+                statBox2("密钥额度", kQuota > 0 ? money(Math.max(0, kQuota - kUsed)) : "—",
+                        U.PRIMARY, kQuota > 0 ? "共 " + money(kQuota) : (kTotal > 0 ? "不限量 / 未提供" : null)),
+                statBox2("总 Token", a.statOk ? Metrics.tok(a.statTotalTokens) : "—",
+                        U.ACCENT, a.statOk ? (a.statRequests > 0 ? a.statRequests + " 次请求" : null) : "去「统计」获取"),
+        };
+        LinearLayout r1 = new LinearLayout(this);
+        r1.setOrientation(LinearLayout.HORIZONTAL);
+        r1.setPadding(0, U.dp(this, 10), 0, 0);
+        r1.addView(cells[0], weightOnly());
+        r1.addView(cells[1], weightMargin(8));
+        box.addView(r1);
+        LinearLayout r2 = new LinearLayout(this);
+        r2.setOrientation(LinearLayout.HORIZONTAL);
+        r2.setPadding(0, U.dp(this, 8), 0, 0);
+        r2.addView(cells[2], weightOnly());
+        r2.addView(cells[3], weightMargin(8));
+        box.addView(r2);
+
+        // 登录方式一句话，不放开关
+        String how = a.stayLoggedIn
+                ? "常驻在线 · 令牌到期自动续，不会掉登录"
+                : "按需登录 · 令牌过期后需要手动同步";
+        TextView h = U.tv(this, how + (a.autoSync ? " · 打开 App 自动拉取" : ""), 10f, U.TEXT3);
+        h.setPadding(0, U.dp(this, 10), 0, 0);
+        box.addView(h);
+        return box;
+    }
+
+    /** 密钥页：这个账号自己的密钥（与密钥页分开） */
+    private View accountKeysBlock(final Model.Account a, String pid) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, U.dp(this, 10), 0, 0);
+        List<Model.Key> ownKeys = pid.isEmpty()
+                ? new java.util.ArrayList<>() : App.store.keysOf(pid);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(U.tv(this, ownKeys.size() + " 个密钥 · 只属于这个账号", 10.5f, U.TEXT3),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView all = U.tv(this, "全部密钥 ›", 10.5f, U.PRIMARY);
+        all.setClickable(true);
+        all.setOnClickListener(v -> {
+            if (pid.isEmpty()) { U.toast(this, "这个账号还没同步过"); return; }
+            AccountKeys.show(this, a);
+        });
+        head.addView(all);
+        box.addView(head);
+        box.addView(accountKeyList(a, pid, ownKeys));
+
+        return box;
+    }
+
+    /** 设置页：备注、站点、账号密码、两个开关、签到、脚本 —— 全部收在这里 */
+    private View accountConfigBlock(final Model.Account a, boolean in) {
+        return accountConfigBlock(a, in, true);
+    }
+
+    private View accountConfigBlock(final Model.Account a, boolean in, boolean statsToo) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, U.dp(this, 12), 0, 0);
+
+        // 备注
         final EditText edNote = DialogX.field(this, "备注（例如：主力号 / 客户 A）", a.note, false);
-        card.addView(configLabel("备注"));
         LinearLayout noteRow = new LinearLayout(this);
         noteRow.setOrientation(LinearLayout.HORIZONTAL);
-        noteRow.addView(edNote, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        noteRow.addView(button("保存备注", R.drawable.ic_save, v -> {
+        noteRow.setGravity(Gravity.CENTER_VERTICAL);
+        noteRow.addView(edNote, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView saveNote = U.bold(this, "保存备注", 11.5f, U.PRIMARY);
+        saveNote.setGravity(Gravity.CENTER);
+        saveNote.setBackground(U.rr(U.CARD2, 9, this));
+        saveNote.setPadding(U.dp(this, 14), U.dp(this, 8), U.dp(this, 14), U.dp(this, 8));
+        saveNote.setClickable(true);
+        saveNote.setOnClickListener(v -> {
             a.note = edNote.getText().toString().trim();
             App.saveAsync();
             lastStructKey = null;
             render();
             U.toast(this, "备注已保存");
-        }), new LinearLayout.LayoutParams(U.dp(this, 104), ViewGroup.LayoutParams.WRAP_CONTENT));
-        card.addView(noteRow);
-
-        // ---------- 常驻登录开关（用户要的：账号一直在线，不下线） ----------
-        LinearLayout stayRow = U.group(this);
-        stayRow.setPadding(0, U.dp(this, 12), 0, 0);
-        stayRow.addView(prefRowWithSub("常驻在线（不掉登录）",
-                a.stayLoggedIn
-                        ? "令牌到期自动静默续期，App 一直保持登录；不会弹「还剩几分钟」"
-                        : "已关闭：令牌过期后需要手动点同步才会重新登录",
-                a.stayLoggedIn, (row, on) -> {
-                    a.stayLoggedIn = on;
-                    App.saveAsync();
-                    lastStructKey = null;
-                    render();
-                    U.toast(this, on ? "已开启常驻在线：账号不会掉线" : "已关闭常驻在线");
-                }));
-        card.addView(stayRow);
-
-        // ---------- 自动拉取开关 ----------
-        LinearLayout autoRow = U.group(this);
-        autoRow.setPadding(0, U.dp(this, 12), 0, 0);
-        View autoSwitch = prefRowWithSub("自动拉取（打开 App 时同步）",
-                a.autoSync ? "启动 App / 进入账号页时自动登录并更新密钥与余额"
-                        : "已关闭：只有手动点「保存并同步」才更新",
-                a.autoSync, (row, on) -> {
-                    a.autoSync = on;
-                    App.saveAsync();
-                    lastStructKey = null;
-                    render();
-                    U.toast(this, on ? "已开启：打开 App 自动拉取" : "已关闭自动拉取");
-                });
-        autoRow.addView(autoSwitch);
-        card.addView(autoRow);
-
-        // ---------- 脚本状态 / 日志入口 ----------
-        if (a.scriptAt > 0 || (a.scriptLog != null && !a.scriptLog.isEmpty())) {
-            String st = (a.scriptStatus == null || a.scriptStatus.isEmpty())
-                    ? "脚本运行记录" : a.scriptStatus;
-            TextView logRow = U.tv(this, st + " · " + App.ts(a.scriptAt) + "  ›", 10.5f,
-                    (st.contains("异常")) ? U.BAD : U.TEXT3);
-            logRow.setPadding(0, U.dp(this, 8), 0, 0);
-            logRow.setClickable(true);
-            final Model.Account accLog = a;
-            logRow.setOnClickListener(v -> showScriptLog(accLog));
-            card.addView(logRow);
-        }
-
-        // ---------- 账号数据统计（展开后完整版） ----------
-        card.addView(accountStatBlock(a), hpad(0, 12, 0, 0));
-        LinearLayout statOps = new LinearLayout(this);
-        statOps.setOrientation(LinearLayout.HORIZONTAL);
-        statOps.setGravity(Gravity.CENTER_VERTICAL);
-        TextView statFix = U.tv(this, a.statOk ? "重新获取统计 ›" : "重试获取统计 ›", 10.5f,
-                a.statOk ? U.TEXT3 : U.WARN);
-        statFix.setClickable(true);
-        statFix.setOnClickListener(v -> refreshStats(a));
-        statOps.addView(statFix, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView statScript = U.tv(this, "站点统计脚本 ›", 10.5f, U.PRIMARY);
-        statScript.setClickable(true);
-        statScript.setOnClickListener(v -> statsScriptSheet(a));
-        statOps.addView(statScript);
-        statOps.setPadding(0, U.dp(this, 7), 0, 0);
-        card.addView(statOps);
-
-        // ---------- 该账号自己的密钥（与密钥页分开） ----------
-        card.addView(sectionLabel("这个账号的密钥"), hpad(0, 16, 0, 0));
-        List<Model.Key> ownKeys = pid.isEmpty()
-                ? new java.util.ArrayList<>() : App.store.keysOf(pid);
-        LinearLayout keyHead = new LinearLayout(this);
-        keyHead.setOrientation(LinearLayout.HORIZONTAL);
-        keyHead.setGravity(Gravity.CENTER_VERTICAL);
-        keyHead.addView(U.bold(this, "该账号的密钥", 12.5f, U.TEXT), new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView kc = U.tv(this, ownKeys.size() + " 个 · 与密钥页分开", 10f, U.TEXT3);
-        kc.setMaxLines(1);
-        keyHead.addView(kc);
-        card.addView(keyHead, hpad(0, 6, 0, 6));
-        card.addView(accountKeyList(a, pid, ownKeys));
-
-        // ---------- 每日签到（按账号开关） ----------
-        LinearLayout ck = new LinearLayout(this);
-        ck.setOrientation(LinearLayout.VERTICAL);
-        ck.setPadding(0, U.dp(this, 12), 0, 0);
-        LinearLayout ckRow = new LinearLayout(this);
-        ckRow.setOrientation(LinearLayout.HORIZONTAL);
-        ckRow.setGravity(Gravity.CENTER_VERTICAL);
-        ckRow.addView(U.bold(this, "每日签到", 12.5f, U.TEXT), new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        String ckState = FmtExt.checkedToday(a.checkinDay)
-                ? "今天已签到" + (a.checkinStreak > 0 ? " · 连续 " + a.checkinStreak + " 天" : "")
-                : (a.checkinStreak > 0 ? "连续 " + a.checkinStreak + " 天 · 今天未签到" : "今天未签到");
-        ckRow.addView(U.chip(this, a.checkin ? "已启用" : "未启用",
-                a.checkin ? U.PRIMARY : U.TEXT3, a.checkin ? U.ACCENT2 : U.CARD2));
-        LinearLayout.LayoutParams cklp = new LinearLayout.LayoutParams(-2, -2);
-        cklp.rightMargin = U.dp(this, 7);
-        ckRow.addView(U.tv(this, ckState, 10.5f,
-                FmtExt.checkedToday(a.checkinDay) ? U.OK : U.TEXT3));
-        ck.addView(ckRow);
-        LinearLayout ckOps = new LinearLayout(this);
-        ckOps.setOrientation(LinearLayout.HORIZONTAL);
-        ckOps.setGravity(Gravity.CENTER_VERTICAL);
-        ckOps.setPadding(0, U.dp(this, 8), 0, 0);
-        TextView ckToggle = U.tv(this, a.checkin ? "关闭定向签到" : "启用定向签到", 11f, U.PRIMARY);
-        ckToggle.setClickable(true);
-        ckToggle.setOnClickListener(v -> {
-            a.checkin = !a.checkin;
-            App.saveAsync();
-            lastStructKey = null;
-            render();
         });
-        ckOps.addView(ckToggle, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView ckNow = U.tv(this, "立即签到 ›", 11f, U.PRIMARY);
-        ckNow.setClickable(true);
-        ckNow.setOnClickListener(v -> runCheckins(a));
-        ckOps.addView(ckNow);
-        ck.addView(ckOps);
-        if (a.checkinStatus != null && !a.checkinStatus.isEmpty()) {
-            ck.addView(U.tv(this, a.checkinStatus, 10.5f, U.TEXT3), hpad(0, 4, 0, 0));
-        }
-        card.addView(ck);
+        LinearLayout.LayoutParams snlp = new LinearLayout.LayoutParams(-2, -2);
+        snlp.leftMargin = U.dp(this, 8);
+        noteRow.addView(saveNote, snlp);
+        box.addView(noteRow);
 
-        // ---------- 余额 / 额度 ----------
-        LinearLayout stats = new LinearLayout(this);
-        stats.setOrientation(LinearLayout.HORIZONTAL);
-        stats.setPadding(0, U.dp(this, 12), 0, 0);
-        boolean any = false;
-        if (a.balance >= 0) {
-            stats.addView(statBox("账户余额", money(a.balance),
-                    isLowBalance(a) ? U.BAD : U.OK));
-            any = true;
-        }
-        if (a.quotaLimit > 0) {
-            double left = a.quotaLimit - Math.max(0, a.quotaUsed);
-            stats.addView(statBox("账户额度", money(left) + " / " + money(a.quotaLimit),
-                    left <= 0 ? U.BAD : (left / a.quotaLimit < 0.2 ? U.WARN : U.PRIMARY), true));
-            any = true;
-        }
-        if (kQuota > 0) {
-            double left = kQuota - kUsed;
-            stats.addView(statBox("密钥额度合计", money(left) + " / " + money(kQuota),
-                    left <= 0 ? U.BAD : U.PRIMARY, true));
-            any = true;
-        } else if (kTotal > 0) {
-            stats.addView(statBox("可用密钥", kOk + " / " + kTotal, kOk > 0 ? U.OK : U.BAD, true));
-            any = true;
-        }
-        if (any) card.addView(stats);
-
-        // 单账号余额走势（有 2 个以上快照才画）
-        List<Model.BalancePoint> hist = App.store.historyOf(a.id);
-        if (hist.size() >= 2) {
-            LinearLayout hb = new LinearLayout(this);
-            hb.setOrientation(LinearLayout.VERTICAL);
-            hb.setPadding(0, U.dp(this, 10), 0, 0);
-            hb.addView(U.tv(this, "余额走势（" + hist.size() + " 次记录）", 10f, U.TEXT3));
-            com.gw.app.ui.Sparkline sp = com.gw.app.ui.Sparkline.of(this, hist, 64);
-            LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(-1, U.dp(this, 64));
-            splp.topMargin = U.dp(this, 2);
-            hb.addView(sp, splp);
-            card.addView(hb);
-        }
-
-        if (a.balAt > 0 || (any && a.balance < 0)) {
-            String bt = a.balance >= 0
-                    ? "余额读取于 " + App.ts(a.balAt)
-                    : "站点未提供余额接口 · 同步时自动重试";
-            card.addView(U.tv(this, bt, 10.5f, U.TEXT3), hpad(0, 7, 0, 0));
-        }
-
-        // ---------- 配置（就地编辑） ----------
-        card.addView(sectionLabel("登录信息"), hpad(0, 16, 0, 0));
+        // 站点 + 邮箱 + 密码
         final EditText edSite = DialogX.field(this, "站点地址", a.origin(), false);
         final EditText edMail = DialogX.field(this, "登录邮箱", a.email, false);
         final EditText edPass = DialogX.password(this, "登录密码", a.password);
+        box.addView(configLabel("站点地址"), hpad(0, 12, 0, 0));
+        box.addView(edSite);
 
-        card.addView(configLabel("站点地址"));
-        card.addView(edSite);
-
-        card.addView(configLabel("登录邮箱 / 密码"));
+        box.addView(configLabel("登录邮箱 / 密码"), hpad(0, 10, 0, 0));
         LinearLayout pair = new LinearLayout(this);
         pair.setOrientation(LinearLayout.HORIZONTAL);
         pair.setGravity(Gravity.CENTER_VERTICAL);
-        pair.addView(edMail, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.05f));
-
+        pair.addView(edMail, new LinearLayout.LayoutParams(0, -2, 1.05f));
         LinearLayout pwWrap = new LinearLayout(this);
         pwWrap.setOrientation(LinearLayout.HORIZONTAL);
         pwWrap.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams pwp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams pwp = new LinearLayout.LayoutParams(0, -2, 1f);
         pwp.leftMargin = U.dp(this, 8);
         pair.addView(pwWrap, pwp);
-        pwWrap.addView(edPass, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        // 密码显隐：矢量眼睛，点一下切明文 / 圆点
+        pwWrap.addView(edPass, new LinearLayout.LayoutParams(0, -2, 1f));
         final ImageView eye = new ImageView(this);
         eye.setImageResource(R.drawable.ic_visibility_off);
         eye.setImageTintList(android.content.res.ColorStateList.valueOf(U.TEXT3));
@@ -2894,99 +2932,159 @@ public class MainActivity extends Activity {
         eye.setOnClickListener(v -> {
             boolean masked = (edPass.getInputType()
                     & android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD) != 0;
-            if (masked) {
-                edPass.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-                        | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-                eye.setImageResource(R.drawable.ic_visibility);
-                eye.setContentDescription("隐藏密码");
-            } else {
-                edPass.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-                        | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-                eye.setImageResource(R.drawable.ic_visibility_off);
-                eye.setContentDescription("显示密码");
-            }
+            edPass.setInputType(masked
+                    ? android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    : android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            eye.setImageResource(masked ? R.drawable.ic_visibility : R.drawable.ic_visibility_off);
+            eye.setContentDescription(masked ? "隐藏密码" : "显示密码");
             edPass.setSelection(edPass.getText().length());
         });
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(U.dp(this, 38), U.dp(this, 38));
         elp.leftMargin = U.dp(this, 2);
         pwWrap.addView(eye, elp);
-        card.addView(pair);
+        box.addView(pair);
+        box.addView(U.tv(this, "只保存在本机 · 不会上传", 10f, U.TEXT3), hpad(0, 6, 0, 0));
 
-        card.addView(U.tv(this, "只保存在本机 · 令牌自动续期，不用反复输入密码", 11, U.TEXT3),
-                hpad(0, 8, 0, 0));
+        // 两个开关（说明文字缩短，避免一行被截断）
+        box.addView(prefRowWithSub("常驻在线（不掉登录）",
+                a.stayLoggedIn ? "令牌到期自动续期，不用重新登录" : "已关闭：过期后要手动同步",
+                a.stayLoggedIn, (row, on) -> {
+                    a.stayLoggedIn = on;
+                    App.saveAsync();
+                    lastStructKey = null;
+                    render();
+                    U.toast(this, on ? "已开启常驻在线" : "已关闭常驻在线");
+                }), hpad(0, 10, 0, 0));
+        box.addView(prefRowWithSub("打开 App 时自动拉取",
+                a.autoSync ? "启动时静默更新密钥与余额" : "已关闭：只手动同步",
+                a.autoSync, (row, on) -> {
+                    a.autoSync = on;
+                    App.saveAsync();
+                    lastStructKey = null;
+                    render();
+                    U.toast(this, on ? "已开启自动拉取" : "已关闭自动拉取");
+                }), hpad(0, 8, 0, 0));
 
-        // ---------- 状态行 ----------
-        String line;
-        int lineColor = U.TEXT3;
-        if (a.lastError != null && !a.lastError.isEmpty()) {
-            line = "上次同步失败：" + a.lastError;
-            lineColor = U.BAD;
-        } else if (kTotal > 0 && a.syncedAt > 0) {
-            line = "上次同步 " + App.ts(a.syncedAt) + " · 本站 " + kTotal + " 个密钥，可用 " + kOk;
-        } else {
-            line = "还没同步过，点「保存并同步」抓取密钥与余额";
+        // 签到
+        LinearLayout ck = new LinearLayout(this);
+        ck.setOrientation(LinearLayout.HORIZONTAL);
+        ck.setGravity(Gravity.CENTER_VERTICAL);
+        ck.setPadding(0, U.dp(this, 10), 0, 0);
+        String ckState = FmtExt.checkedToday(a.checkinDay)
+                ? "今天已签到" + (a.checkinStreak > 0 ? " · 连续 " + a.checkinStreak + " 天" : "")
+                : (a.checkinStreak > 0 ? "连续 " + a.checkinStreak + " 天 · 今天未签到" : "今天未签到");
+        ck.addView(U.tv(this, "每日签到 · " + ckState, 10.5f,
+                FmtExt.checkedToday(a.checkinDay) ? U.OK : U.TEXT3),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView ckToggle = U.tv(this, a.checkin ? "关闭" : "启用", 10.5f, U.PRIMARY);
+        ckToggle.setClickable(true);
+        ckToggle.setOnClickListener(v -> {
+            a.checkin = !a.checkin;
+            App.saveAsync();
+            lastStructKey = null;
+            render();
+        });
+        ck.addView(ckToggle);
+        if (a.checkin) {
+            TextView ckNow = U.tv(this, "立即签 ›", 10.5f, U.PRIMARY);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+            clp.leftMargin = U.dp(this, 12);
+            ckNow.setClickable(true);
+            ckNow.setOnClickListener(v -> runCheckins(a));
+            ck.addView(ckNow, clp);
         }
-        card.addView(statusLine(line, lineColor));
+        box.addView(ck);
+        if (a.checkinStatus != null && !a.checkinStatus.isEmpty()) {
+            box.addView(U.tv(this, a.checkinStatus, 10f, U.TEXT3), hpad(0, 4, 0, 0));
+        }
 
-        // ---------- 操作 ----------
-        card.addView(sectionLabel("操作"), hpad(0, 16, 0, 0));
-        LinearLayout row1 = new LinearLayout(this);
-        row1.setOrientation(LinearLayout.HORIZONTAL);
-        row1.setPadding(0, U.dp(this, 10), 0, 0);
-        row1.setWeightSum(3f);
-        row1.addView(button("保存并同步", R.drawable.ic_sync, v -> {
-            if (!applyAccountEdits(a, edSite, edMail, edPass, edNote)) return;
-            editAccountInlineSaved(a);
-        }), weightOnly());
-        row1.addView(button("刷新余额", R.drawable.ic_sync, v -> {
-            if (!applyAccountEdits(a, edSite, edMail, edPass, edNote)) return;
-            pullOneAccount(a);
-        }), weightMargin(8));
-        row1.addView(button("查看密钥", R.drawable.ic_key, v -> {
-            if (pid.isEmpty()) { U.toast(this, "这个账号还没同步过"); return; }
-            AccountKeys.show(this, a);
-        }), weightMargin(8));
-        card.addView(row1);
+        // 统计：重试 / 统计脚本 / 本账号余额走势
+        LinearLayout statOps = new LinearLayout(this);
+        statOps.setOrientation(LinearLayout.HORIZONTAL);
+        statOps.setGravity(Gravity.CENTER_VERTICAL);
+        statOps.setPadding(0, U.dp(this, 10), 0, 0);
+        TextView statFix = U.tv(this, a.statOk ? "重新获取统计 ›" : "重试获取统计 ›", 10.5f,
+                a.statOk ? U.TEXT3 : U.WARN);
+        statFix.setClickable(true);
+        statFix.setOnClickListener(v -> refreshStats(a));
+        statOps.addView(statFix, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView statScript = U.tv(this, "站点统计脚本 ›", 10.5f, U.PRIMARY);
+        statScript.setClickable(true);
+        statScript.setOnClickListener(v -> statsScriptSheet(a));
+        statOps.addView(statScript);
+        box.addView(statOps);
 
-        LinearLayout row2 = new LinearLayout(this);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
-        row2.setWeightSum(2f);
-        row2.setPadding(0, U.dp(this, 8), 0, 0);
-        row2.addView(button("保存配置", R.drawable.ic_save, v -> {
+        List<Model.BalancePoint> hist = App.store.historyOf(a.id);
+        if (hist.size() >= 2) {
+            box.addView(U.tv(this, "本账号余额走势（" + hist.size() + " 次记录）", 10f, U.TEXT3),
+                    hpad(0, 10, 0, 0));
+            com.gw.app.ui.Sparkline sp = com.gw.app.ui.Sparkline.of(this, hist, 64);
+            LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(-1, U.dp(this, 64));
+            splp.topMargin = U.dp(this, 2);
+            box.addView(sp, splp);
+        }
+
+        // 脚本
+        String eff = Scripts.effective(a, App.store);
+        String scriptLabel = (a.script != null && !a.script.trim().isEmpty())
+                ? "脚本 · 本账号独立（" + a.script.length() + " 字符） ›"
+                : (eff.isEmpty() ? "脚本 · 未设置 ›" : "脚本 · 使用共用脚本 ›");
+        TextView scriptRow = U.tv(this, scriptLabel, 10.5f, U.PRIMARY);
+        scriptRow.setPadding(0, U.dp(this, 10), 0, 0);
+        scriptRow.setClickable(true);
+        final Model.Account accScript = a;
+        scriptRow.setOnClickListener(v -> editAccountScript(accScript));
+        box.addView(scriptRow);
+
+        // 保存 / 删除 / 登录态
+        LinearLayout ops = new LinearLayout(this);
+        ops.setOrientation(LinearLayout.HORIZONTAL);
+        ops.setPadding(0, U.dp(this, 12), 0, 0);
+        ops.setWeightSum(2f);
+        TextView save = U.bold(this, "保存配置", 11.5f, U.PRIMARY);
+        save.setGravity(Gravity.CENTER);
+        save.setBackground(U.rr(U.CARD2, 10, this));
+        save.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
+        save.setClickable(true);
+        save.setOnClickListener(v -> {
             if (applyAccountEdits(a, edSite, edMail, edPass, edNote)) {
                 App.save();
                 lastStructKey = null;
                 render();
-                U.toast(this, "已保存这个账号的配置");
+                U.toast(this, "已保存");
             }
-        }), weightOnly());
-        row2.addView(button("删除账号", R.drawable.ic_delete, v -> confirmRemoveAccount(a)), weightMargin(8));
-        card.addView(row2);
+        });
+        ops.addView(save, weightOnly());
+        TextView del = U.bold(this, "删除账号", 11.5f, U.BAD);
+        del.setGravity(Gravity.CENTER);
+        del.setBackground(U.rr(U.CARD2, 10, this));
+        del.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
+        del.setClickable(true);
+        del.setOnClickListener(v -> confirmRemoveAccount(a));
+        ops.addView(del, weightMargin(8));
+        box.addView(ops);
 
-        // 脚本：每个账号默认跟随共用脚本，可单独覆盖
-        String eff = Scripts.effective(a, App.store);
-        String scriptLabel = (a.script != null && !a.script.trim().isEmpty())
-                ? "JS 脚本（本账号独立，" + a.script.length() + " 字符）"
-                : (eff.isEmpty() ? "JS 脚本（未设置，可使用共用脚本）"
-                        : "JS 脚本（使用共用脚本，" + eff.length() + " 字符）");
-        TextView scriptRow = U.tv(this, scriptLabel, 11.5f, U.PRIMARY);
-        scriptRow.setGravity(Gravity.CENTER);
-        scriptRow.setPadding(0, U.dp(this, 8), 0, U.dp(this, 2));
-        scriptRow.setClickable(true);
-        final Model.Account accScript = a;
-        scriptRow.setOnClickListener(v -> editAccountScript(accScript));
-        card.addView(scriptRow);
-
-        TextView auth = U.tv(this, in ? "退出登录（只影响这个账号）" : "单独登录这个账号", 11.5f, U.PRIMARY);
+        TextView auth = U.tv(this, in ? "退出这个账号的登录（不影响其他账号）" : "单独登录这个账号", 10.5f, U.TEXT3);
         auth.setGravity(Gravity.CENTER);
-        auth.setPadding(0, U.dp(this, 10), 0, U.dp(this, 2));
+        auth.setPadding(0, U.dp(this, 10), 0, 0);
         auth.setClickable(true);
         auth.setOnClickListener(v -> {
             if (!applyAccountEdits(a, edSite, edMail, edPass, edNote)) return;
             if (in) logoutAccount(a); else loginAccount(a);
         });
-        card.addView(auth);
-        return card;
+        box.addView(auth);
+
+        if (a.scriptAt > 0 || (a.scriptLog != null && !a.scriptLog.isEmpty())) {
+            String st = (a.scriptStatus == null || a.scriptStatus.isEmpty()) ? "脚本运行记录" : a.scriptStatus;
+            TextView logRow = U.tv(this, st + " · " + App.ts(a.scriptAt) + " ›", 10f,
+                    st.contains("异常") ? U.BAD : U.TEXT3);
+            logRow.setPadding(0, U.dp(this, 8), 0, 0);
+            logRow.setClickable(true);
+            final Model.Account accLog = a;
+            logRow.setOnClickListener(v -> showScriptLog(accLog));
+            box.addView(logRow);
+        }
+        return box;
     }
 
     /** 折叠 / 展开某个账号卡片（立即生效，不依赖后台渲染） */

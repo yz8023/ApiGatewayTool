@@ -56,6 +56,8 @@ public class Model {
         public String note = "";
         /** 账号卡片是否展开（就地编辑区）。收起时只显示备注/邮箱/余额/可用密钥数 */
         public boolean expanded = false;
+        /** 账号卡片展开后的小页签：0 概览 / 1 密钥 / 2 统计 / 3 设置 */
+        public transient int tab = 0;
         /** 这个账号专用的 JS 脚本（留空则用设置里的共用脚本） */
         public String script = "";
         /** 脚本来源文件名（从文件导入时记录，方便确认装的是哪个脚本） */
