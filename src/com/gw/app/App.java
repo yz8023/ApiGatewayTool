@@ -47,6 +47,7 @@ public class App extends Application {
         final Thread.UncaughtExceptionHandler sys = Thread.getDefaultUncaughtExceptionHandler();
         dataFile = new File(getFilesDir(), "store.json");
         load();
+        applyTheme();
         // 清理上次异常退出留下的临时文件
         try {
             File t = new File(dataFile.getAbsolutePath() + ".bak");
@@ -59,6 +60,40 @@ public class App extends Application {
                 if (dirty) save();
             }
         }, "auto-save").start();
+    }
+
+    /**
+     * 把 store.settings 里的外观设置套到全局调色板（U.*）上。
+     * themeMode: 0 跟随系统 / 1 深色 / 2 浅色
+     */
+    /** 上次套用的外观，用来判断要不要重建 Activity */
+    private static int lastMode = -1, lastColor = -1;
+
+    /** @return true = 外观确实变了（调用方需要重建界面让 XML 资源也换过来） */
+    public static boolean applyTheme() {
+        int mode = store.settings.themeMode;
+        boolean light = mode == 2;
+        if (mode == 0) {
+            try {
+                int night = ctx().getResources().getConfiguration().uiMode
+                        & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+                light = night != android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            } catch (Throwable ignored) {}
+        }
+        com.gw.app.ui.U.applyPalette(light, store.settings.themeColor);
+        boolean changed = mode != lastMode || store.settings.themeColor != lastColor;
+        lastMode = mode;
+        lastColor = store.settings.themeColor;
+        // 让 Android 重新解析 @color（values 与 values-night 两套资源）
+        try {
+            android.content.res.Configuration cfg = new android.content.res.Configuration(
+                    ctx().getResources().getConfiguration());
+            cfg.uiMode = (cfg.uiMode & ~android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                    | (light ? android.content.res.Configuration.UI_MODE_NIGHT_NO
+                             : android.content.res.Configuration.UI_MODE_NIGHT_YES);
+            ctx().getResources().updateConfiguration(cfg, ctx().getResources().getDisplayMetrics());
+        } catch (Throwable ignored) {}
+        return changed;
     }
 
     public static App get() { return inst; }

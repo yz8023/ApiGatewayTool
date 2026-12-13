@@ -501,6 +501,10 @@ public class Model {
         public boolean autoProbeOnImport = true;
         public boolean exportOnlyOk = false;
         public String userAgent = "Mozilla/5.0 (Linux; Android 14) ApiGatewayTool/2.0";
+        /** 外观：0 = 跟随系统，1 = 强制深色，2 = 强制浅色 */
+        public int themeMode = 0;
+        /** 主题色下标（0 星蓝 / 1 薰紫 / 2 青碧 / 3 珊瑚） */
+        public int themeColor = 0;
         /** 低余额提醒阈值（<=0 表示关闭） */
         public double lowBalance = 0;
         /** 脱敏规则掩码（bit i = 第 i 条规则） */
@@ -528,6 +532,8 @@ public class Model {
                 o.put("probeModels", probeModelsEndpoint);
                 o.put("autoProbe", autoProbeOnImport);
                 o.put("userAgent", userAgent);
+                o.put("themeMode", themeMode);
+                o.put("themeColor", themeColor);
                 o.put("lowBalance", lowBalance);
                 o.put("maskRules", maskRules);
                 o.put("maskRegex", maskRegex == null ? "" : maskRegex);
@@ -546,6 +552,8 @@ public class Model {
         public static Settings from(JSONObject o) {
             Settings s = new Settings();
             if (o == null) return s;
+            s.themeMode = Math.max(0, Math.min(2, o.optInt("themeMode", 0)));
+            s.themeColor = Math.max(0, Math.min(3, o.optInt("themeColor", 0)));
             s.lowBalance = o.optDouble("lowBalance", 0);
             s.maskRules = o.has("maskRules") ? o.optLong("maskRules", FmtExt.DEFAULT_MASK) : -1;
             s.maskRegex = o.optString("maskRegex", "");

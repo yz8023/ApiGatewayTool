@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+    <!-- AppTheme 继承 Theme.Gateway：亮/深由 values(-night) 决定 -->
+    <style name="AppTheme" parent="Theme.Gateway">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/surface</item>
         <item name="android:colorAccent">@color/primary</item>
-        <item name="android:windowLightStatusBar">false</item>
         <item name="android:textColorPrimary">@color/on_surface</item>
         <item name="android:textColorSecondary">@color/on_surface_variant</item>
         <item name="android:windowAnimationStyle">@android:style/Animation.Activity</item>
     </style>
 
     <!-- 弹层主题：透明底 + 自带背景，避免出现系统原生灰白对话框 -->
-    <style name="Theme_Sheet" parent="@android:style/Theme.Material.Dialog.NoActionBar">
+    <style name="Theme_Sheet" parent="Theme.Gateway.Sheet">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:windowIsFloating">true</item>
@@ -125,6 +125,8 @@
         <item name="android:background">@drawable/bg_filled</item>
     </style>
     <style name="Btn.Icon" parent="">
+        <!-- 顶栏图标的颜色：不在这里写死，由 Java 按当前主题设置 tint -->
+        <item name="android:tint">@color/on_surface_variant</item>
         <item name="android:minWidth">44dp</item>
         <item name="android:minHeight">44dp</item>
         <item name="android:gravity">center</item>

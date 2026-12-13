@@ -99,15 +99,42 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle b) {
+        // 必须在 super.onCreate 之前定 uiMode，否则资源解析出来的是旧的一��
+        pinUiMode();
         super.onCreate(b);
         setContentView(R.layout.activity_main);
+        if (b != null) page = b.getInt("page", PAGE_KEYS);
         bind();
+        applyThemeToWindow();   // 深/浅 + 主题色要在第一帧就生效（顶栏图标、底栏）
         updateNav();
         updateChrome();
         render();
         handleIntent(getIntent());
         healAccountProviders();
         autoSyncOnStart();
+    }
+
+    /** 把资源配置固定成「应用内选的深/浅」，让 XML 的 @color 与代码里的调色板一致 */
+    private void pinUiMode() {
+        int mode = App.store.settings.themeMode;
+        boolean light;
+        if (mode == 2) light = true;
+        else if (mode == 1) light = false;
+        else return;      // 跟随系统：不动系统配置
+        try {
+            android.content.res.Configuration cfg = new android.content.res.Configuration(
+                    getResources().getConfiguration());
+            cfg.uiMode = (cfg.uiMode & ~android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                    | (light ? android.content.res.Configuration.UI_MODE_NIGHT_NO
+                             : android.content.res.Configuration.UI_MODE_NIGHT_YES);
+            getResources().updateConfiguration(cfg, getResources().getDisplayMetrics());
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("page", page);
     }
 
     /** App 启动时对开启了「自动拉取」的账号静默同步一次（每次启动最多一次） */
@@ -280,7 +307,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < chips.length; i++) {
             boolean on = i == f;
             chips[i].setBackgroundResource(on ? R.drawable.bg_filled : R.drawable.bg_outlined);
-            chips[i].setTextColor(on ? 0xFF0B1526 : U.TEXT2);
+            chips[i].setTextColor(on ? U.onPrimary() : U.TEXT2);
             chips[i].setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
         render();
@@ -596,6 +623,29 @@ public class MainActivity extends Activity {
                 });
     }
 
+    /** 搜索框是否已经挂在列表里 */
+    private boolean searchBarAttached = false;
+
+    /** 清空列表但保留搜索框（搜索框里有输入焦点，不能跟着销毁） */
+    private void removeListKeepSearch() {
+        for (int i = list.getChildCount() - 1; i >= 0; i--) {
+            if (searchBarAttached && i == 0 && list.getChildAt(i) == mSearch.barView) continue;
+            list.removeViewAt(i);
+        }
+    }
+
+    /**
+     * 只重建「搜索结果区」（搜索框之外的部份）。
+     * 这样打字时列表内容跟着变，但输入框一直是同一个 View，焦点和输入法都不动。
+     */
+    private void rebuildSearchResults() {
+        removeListKeepSearch();
+        fillModelsPage();
+        lastStructKey = "models:" + mSearch.q + "|" + openKeyId + "|" + ModelList.fetchingKeyId + "|" + busy
+                + "|" + App.store.providers.size() + "|" + App.store.keys.size()
+                + "|" + App.store.pings.size() + "|" + modelStructKey();
+    }
+
     /** 模型页的结构指纹（密钥状态/模型数/测速结果变化才重建） */
     private String modelStructKey() {
         StringBuilder sb = new StringBuilder();
@@ -641,17 +691,22 @@ public class MainActivity extends Activity {
         final List<ModelList.Item> list2 = (mSearch.q != null && !mSearch.q.trim().isEmpty())
                 ? modelItems() : all;
 
-        list.addView(ModelList.searchBar(this, mSearch, list2.size(), new ModelList.OnSearch() {
+        // 搜索框固定放在列表第一个位置，且只创建一次（搜索时不重建，输入法不会被收起）
+        View bar = ModelList.searchBar(this, mSearch, list2.size(), new ModelList.OnSearch() {
             @Override public void onQuery(String q) {
                 if (q.equals(mSearch.q)) return;
                 mSearch.q = q;
                 mSearch.hitIndex = 0;
-                lastStructKey = null;
-                render();
+                rebuildSearchResults();
             }
             @Override public void onPrev() { jumpHit(-1); }
             @Override public void onNext() { jumpHit(1); }
-        }), hpad(0, 10, 0, 10));
+        });
+        // 只有还没挂上去时才挂；挂着就完全不动它（动了输入框就丢焦点）
+        if (bar.getParent() == null) {
+            list.addView(bar, 0, hpad(0, 10, 0, 10));
+        }
+        searchBarAttached = true;
 
         if (all.isEmpty()) {
             LinearLayout empty = U.group(this);
@@ -843,6 +898,9 @@ public class MainActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         sb.append(page).append('|').append(tab).append('|').append(filter).append('|')
           .append(sort).append('|').append(expandedId).append('|');
+        // 智能提示的内容也要纳入指纹，否则提示变了列表却不重绘
+        List<com.gw.app.ui.GovLogic.Tip> tips0 = GovView.tips();
+        if (!tips0.isEmpty()) sb.append("tip:").append(tips0.get(0).title).append('|');
         for (Model.Provider p : App.store.providers) {
             List<Model.Key> ks = App.store.keysOf(p.id);
             sb.append(p.id).append(':').append(p.name).append(',').append(p.url)
@@ -903,7 +961,7 @@ public class MainActivity extends Activity {
             if (mk.equals(lastStructKey) && list.getChildCount() > 0) { lightRefresh(); return; }
             lastStructKey = mk;
             rebuildCount++;
-            list.removeAllViews();
+            removeListKeepSearch();
             fillModelsPage();
             return;
         }
@@ -951,6 +1009,8 @@ public class MainActivity extends Activity {
             return;
         }
 
+        // 首屏智能提示：告诉你现在最该做什么（最优密钥 / 未测数量 / 失败数量）
+
         // 重建列表时保留已有卡片：先摘下来放一边，按下标顺序重新插入，
         // 这样能复用已测量好的 View，滚动时不会出现「整屏重建」的掉帧。
         for (int i = list.getChildCount() - 1; i >= 0; i--) {
@@ -970,6 +1030,11 @@ public class MainActivity extends Activity {
         }
 
         int shown = 0;
+        View smart = smartBar();
+        if (smart != null) {
+            list.addView(smart, Math.min(insertAt, list.getChildCount()));
+            insertAt++;
+        }
         for (java.util.Map.Entry<String, List<Model.Provider>> e : groups.entrySet()) {
             List<Model.Provider> ps = new ArrayList<>(e.getValue());
             if (sort == 1) {
@@ -1147,11 +1212,56 @@ public class MainActivity extends Activity {
 
     private void fillExportPage() {
         LayoutInflater inf = LayoutInflater.from(this);
+
+        // ---------- 模板页也能一键测试（你要的「模板页一键测密钥」）----------
+        LinearLayout testCard = U.group(this);
+        testCard.setBackgroundResource(R.drawable.bg_card);
+        testCard.setPadding(U.dp(this, 16), U.dp(this, 13), U.dp(this, 16), U.dp(this, 13));
+        LinearLayout th = U.row(this);
+        th.setGravity(Gravity.CENTER_VERTICAL);
+        th.addView(U.bold(this, "导出前先测一遍", 13.5f, U.TEXT), U.lp(0, -2, 1f));
+        int[] c0 = App.store.counts();
+        th.addView(U.chip(this, c0[1] + " 可用 / " + App.store.keys.size(),
+                c0[1] > 0 ? U.OK : U.TEXT3, c0[1] > 0 ? U.OK_BG : U.CARD2));
+        testCard.addView(th);
+        testCard.addView(U.tv(this, "把所有密钥并行测一遍（只探活，不消耗额度），测完可用状态的密钥才会被导出。",
+                11f, U.TEXT3), U.lpm(this, -1, -2, 6));
+
+        LinearLayout trow = U.row(this);
+        trow.setWeightSum(2f);
+        TextView testAll = U.bold(this, busy ? "测试中…" : "一键测试全部密钥", 12.5f, U.onPrimary());
+        testAll.setGravity(Gravity.CENTER);
+        testAll.setBackground(U.rr(U.PRIMARY, 12, this));
+        testAll.setPadding(0, U.dp(this, 11), 0, U.dp(this, 11));
+        testAll.setClickable(true);
+        testAll.setOnClickListener(v -> probeAll(false));
+        trow.addView(testAll, new LinearLayout.LayoutParams(0, -2, 1.25f));
+
+        TextView testBad = U.tv(this, "只测未测的", 12f, U.PRIMARY);
+        testBad.setGravity(Gravity.CENTER);
+        testBad.setBackground(U.rr(U.CARD2, 12, this));
+        testBad.setPadding(0, U.dp(this, 11), 0, U.dp(this, 11));
+        testBad.setClickable(true);
+        testBad.setOnClickListener(v -> probeAll(true));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
+        tlp.leftMargin = U.dp(this, 8);
+        trow.addView(testBad, tlp);
+        testCard.addView(trow, U.lpm(this, -1, -2, 10));
+
+        TextView jump = U.tv(this, "看每个密钥的测速结果 ›", 11.5f, U.PRIMARY);
+        jump.setClickable(true);
+        jump.setPadding(0, U.dp(this, 9), 0, 0);
+        jump.setOnClickListener(v -> setPage(PAGE_MODELS));
+        testCard.addView(jump);
+        list.addView(testCard, U.lpm(this, -1, -2, 8));
+
         LinearLayout card = U.col(this);
         card.setBackgroundResource(R.drawable.bg_card);
         card.setPadding(U.dp(this, 16), U.dp(this, 14), U.dp(this, 16), U.dp(this, 8));
 
-        card.addView(U.bold(this, "导出的配置", 13, U.TEXT));
+        card.addView(U.bold(this, "导出模板", 13, U.TEXT));
+        card.addView(U.tv(this, "选一个模板 → 复制 → 粘到对应客户端里就能用", 11f, U.TEXT3),
+                U.lpm(this, -1, -2, 4));
         final LinkedHashSet<String> selected = new LinkedHashSet<>();
         if (App.store.providers.isEmpty()) {
             card.addView(U.tv(this, "还没有网关，先在「密钥」页导入", 12, U.TEXT3),
@@ -1184,7 +1294,7 @@ public class MainActivity extends Activity {
         }
 
         LinearLayout bar = U.row(this);
-        TextView save = U.bold(this, "保存备份", 13.5f, 0xFF0B1526);
+        TextView save = U.bold(this, "保存备份", 13.5f, U.onPrimary());
         save.setGravity(Gravity.CENTER);
         save.setBackgroundResource(R.drawable.bg_filled);
         save.setOnClickListener(v -> saveToFile("gateway-backup.json", App.store.toJsonString()));
@@ -1236,7 +1346,17 @@ public class MainActivity extends Activity {
     /* ================== 设置页 ================== */
 
     private void fillSettingsPage() {
-        list.addView(U.section(this, "检测"), hpad(4, 6, 4, 0));
+        list.addView(U.section(this, "外观"), hpad(4, 6, 4, 0));
+        LinearLayout g0 = U.group(this);
+        g0.addView(actionRow("外观：" + themeSummary(), R.drawable.ic_visibility, false,
+                () -> ToolsSheet.appearance(this, () -> {
+                    lastStructKey = null;
+                    applyThemeToWindow();
+                    render();
+                })));
+        list.addView(g0, U.lpm(this, -1, -2, 8));
+
+        list.addView(U.section(this, "检测"), hpad(4, 22, 4, 0));
 
         LinearLayout g1 = U.group(this);
         g1.addView(sliderRow("并发数", App.store.settings.concurrency, 1, 32, v -> {
@@ -1331,6 +1451,74 @@ public class MainActivity extends Activity {
 
     /* ================== 治理页（用量 / 签到 / 切换 / 热力图 / 脱敏） ================== */
 
+    /**
+     * 首屏智能提示条：一句结论 + 一个能立刻执行的按钮。
+     * 没有需要提醒的事就返回 null（不占地方）。
+     */
+    private View smartBar() {
+        List<com.gw.app.ui.GovLogic.Tip> tips = GovView.tips();
+        if (tips.isEmpty()) return null;
+        com.gw.app.ui.GovLogic.Tip first = tips.get(0);
+        if (first.level == 0) return null;     // 一切正常就不打扰
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        int bg = first.level >= 3 ? U.BAD_BG : (first.level == 2 ? U.WARN_BG : U.ACCENT2);
+        int fg = first.level >= 3 ? U.BAD : (first.level == 2 ? U.WARN : U.PRIMARY);
+        box.setBackground(U.rr(bg, 12, this));
+        box.setPadding(U.dp(this, 12), U.dp(this, 10), U.dp(this, 12), U.dp(this, 10));
+        box.addView(U.tv(this, "\u26a1", 12f, fg));
+        TextView t = U.tv(this, first.title, 11.5f, first.level >= 2 ? U.TEXT : U.TEXT2);
+        t.setMaxLines(3);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setLineSpacing(U.dp(this, 1), 1f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp.leftMargin = U.dp(this, 8);
+        box.addView(t, lp);
+        if (first.action != null && !first.action.isEmpty()) {
+            TextView act = U.bold(this, first.action, 11.5f, fg);
+            act.setPadding(U.dp(this, 8), U.dp(this, 4), 0, U.dp(this, 4));
+            act.setClickable(true);
+            act.setOnClickListener(v -> runTipAction(first.code));
+            box.addView(act);
+        }
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.bottomMargin = U.dp(this, 10);
+        box.setLayoutParams(blp);
+        return box;
+    }
+
+    /** 外观设置的摘要文案（设置页那一行） */
+    private String themeSummary() {
+        int m = App.store.settings.themeMode;
+        String mode = m == 0 ? "跟随系统" : (m == 1 ? "深色" : "浅色");
+        return mode + " · " + U.THEME_NAMES[Math.max(0, Math.min(3, App.store.settings.themeColor))];
+    }
+
+    /** 主题切换后：窗口背景/状态栏 + 底栏图标这些 XML 里的东西也要跟上 */
+    private void applyThemeToWindow() {
+        try {
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(U.BG));
+            getWindow().setStatusBarColor(U.BG);
+            getWindow().setNavigationBarColor(U.CARD);
+            View decor = getWindow().getDecorView();
+            int flags = decor.getSystemUiVisibility();
+            if (U.LIGHT) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            decor.setSystemUiVisibility(flags);
+            findViewById(R.id.nav_bar).setBackground(
+                    new android.graphics.drawable.ColorDrawable(U.TAB_BG));
+            int[] icons = {R.id.btn_help, R.id.btn_more, R.id.btn_sort, R.id.btn_reveal};
+            for (int id : icons) {
+                View ic = findViewById(id);
+                if (ic instanceof ImageView) ((ImageView) ic).setImageTintList(
+                        android.content.res.ColorStateList.valueOf(U.TEXT2));
+            }
+            updateNav();
+        } catch (Throwable ignored) {}
+    }
+
     private String maskSummary() {
         long m = App.store.maskMask();
         int on = 0;
@@ -1340,6 +1528,7 @@ public class MainActivity extends Activity {
 
     private void fillGovPage() {
         GovView.fill(this, list, new GovView.Act() {
+            public void runTip(int code) { runTipAction(code); }
             public void openCheckin() { openCheckinSheet(); }
             public void openFallback() { ToolsSheet.fallback(MainActivity.this); }
             public void openGateway() { ToolsSheet.gateway(MainActivity.this); }
@@ -1430,6 +1619,40 @@ public class MainActivity extends Activity {
             sh.actions("", null, "关闭", sh::dismiss);
         }
         sh.show();
+    }
+
+    /** 执行治理页的一条智能建议 */
+    private void runTipAction(int code) {
+        switch (code) {
+            case GovView.ACT_PROBE:
+                probeAll(true);
+                break;
+            case GovView.ACT_FETCH_MODELS:
+                setPage(PAGE_MODELS);
+                break;
+            case GovView.ACT_PULL_ACCOUNTS:
+                setPage(PAGE_ACCOUNTS);
+                pullAllAccounts(false);
+                break;
+            case GovView.ACT_CHECKIN:
+                openCheckinSheet();
+                break;
+            case GovView.ACT_SWITCH_KEY:
+                Model.Key best = GovView.bestKey();
+                if (best == null) { U.toast(this, "现在没有可用密钥"); return; }
+                Model.Provider bp = App.store.provider(best.providerId);
+                if (bp == null) { U.toast(this, "找不到这个网关"); return; }
+                openKeyId = best.id;
+                focusKeyId = best.id;
+                setPage(PAGE_MODELS);
+                U.toast(this, "已定位到最优密钥：" + GovView.keyLabel(best));
+                break;
+            case GovView.ACT_SET_LIMIT:
+                ToolsSheet.usageLimit(this, () -> { lastStructKey = null; render(); });
+                break;
+            default:
+                U.toast(this, "按提示操作即可");
+        }
     }
 
     /** 签到面板 → 一键签到（串行，逐个账号） */
@@ -1681,7 +1904,7 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setWeightSum(2f);
 
-        TextView all = U.bold(this, pullAllBusy ? "拉取中…" : "一键拉取全部", 12.5f, 0xFF10141A);
+        TextView all = U.bold(this, pullAllBusy ? "拉取中…" : "一键拉取全部", 12.5f, U.onPrimary());
         all.setGravity(Gravity.CENTER);
         all.setBackground(U.rr(U.PRIMARY, 12, this));
         all.setPadding(0, U.dp(this, 11), 0, U.dp(this, 11));
@@ -2951,7 +3174,7 @@ public class MainActivity extends Activity {
                 .subtitle(a.label())
                 .body(box);
 
-        TextView btnRun = U.bold(this, "运行并解析", 12.5f, 0xFF10141A);
+        TextView btnRun = U.bold(this, "运行并解析", 12.5f, U.onPrimary());
         btnRun.setGravity(Gravity.CENTER);
         btnRun.setBackground(U.rr(U.PRIMARY, 12, this));
         btnRun.setPadding(0, U.dp(this, 12), 0, U.dp(this, 12));
@@ -3656,6 +3879,11 @@ public class MainActivity extends Activity {
         keyTv.setOnClickListener(x -> openKeyInModels(p, k));
         keyTv.setOnLongClickListener(x -> { keyMenu(p, k); return true; });
         v.findViewById(R.id.tv_msg).setOnClickListener(x -> openKeyInModels(p, k));
+        // 长按整行空白处：直接复制这把密钥（不用先展开/进菜单）
+        v.setOnLongClickListener(x -> {
+            U.copy(MainActivity.this, k.value, "已复制 " + p.name + " 的密钥");
+            return true;
+        });
         updateKeyRow(v, p, k);
         return v;
     }
@@ -4112,7 +4340,7 @@ public class MainActivity extends Activity {
     private void showAbout() {
         LinearLayout box = U.col(this);
         LinearLayout card = U.row(this);
-        TextView logo = U.bold(this, "GW", 18, 0xFF0B1526);
+        TextView logo = U.bold(this, "GW", 18, U.onPrimary());
         logo.setGravity(Gravity.CENTER);
         logo.setBackground(U.grad(U.PRIMARY, 0xFF7FB0FF, 16, this));
         card.addView(logo, U.lp(U.dp(this, 56), U.dp(this, 56)));

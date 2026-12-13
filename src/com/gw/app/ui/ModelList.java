@@ -43,6 +43,12 @@ public class ModelList {
 
     /** 搜索状态（由 MainActivity 持有，保证输入时不丢） */
     public static class Search {
+        /** 复用的搜索框 View（避免每敲一个字就重建，导致输入法被收起） */
+        public LinearLayout barView;
+        public EditText ed;
+        public TextView countTv, clearTv, hintTv;
+        public LinearLayout navRow;
+        public OnSearch cb;
         public String q = "";
         public int hitIndex = 0;
         public final List<Integer> hits = new ArrayList<>();   // 命中的密钥下标
@@ -138,7 +144,48 @@ public class ModelList {
 
     public static View searchBar(final Activity a, final Search st, int hitCount,
                                  final OnSearch cb) {
+        // 复用上一次的搜索框 View：
+        // 原来每敲一个字都重建整棵列表（连带新建 EditText），输入框被销毁 → 焦点丢失、
+        // 输入法被收起，只能一个字一个字重新点。现在 EditText 只有一份，列表重建时把它
+        // 从旧父容器上摘下来复用，光标与输入法都保持。
+        LinearLayout cached = st.barView;
+        // 只要建过一次就复用（它可能一直挂在列表里，那更不能删）
+        if (cached != null) {
+            bindSearchBar(cached, a, st, hitCount, cb);
+            return cached;
+        }
         LinearLayout box = new LinearLayout(a);
+        st.barView = box;
+        bindSearchBar(box, a, st, hitCount, cb);
+        return box;
+    }
+
+    /**
+     * 绑定搜索框。
+     * 第一次调用时建好整棵结构；之后每次只更新「命中数 / 清除按钮 / 上下跳转」，
+     * **绝不再去动里面的 EditText**——把输入框从树上摘下来重挂会让它丢焦点、
+     * 输入法被收起，那正是之前「每敲一个字就被关掉输入法」的原因。
+     */
+    private static void bindSearchBar(final LinearLayout box, final Activity a, final Search st,
+                                      int hitCount, final OnSearch cb) {
+        st.cb = cb;
+        if (box.getChildCount() > 0) {
+            // 已建好：只刷新可变文案
+            if (st.countTv != null) {
+                st.countTv.setText(hitCount == 0 ? ""
+                        : (Math.min(st.hitIndex + 1, hitCount) + "/" + hitCount));
+                st.countTv.setTextColor(hitCount == 0 ? U.TEXT3 : U.PRIMARY);
+            }
+            boolean has = !st.q.isEmpty();
+            if (st.clearTv != null) st.clearTv.setVisibility(has ? View.VISIBLE : View.GONE);
+            if (st.navRow != null) st.navRow.setVisibility(has ? View.VISIBLE : View.GONE);
+            if (st.hintTv != null) {
+                st.hintTv.setText(hitCount == 0 ? "没有命中" : "命中 " + hitCount + " 条");
+                st.hintTv.setTextColor(hitCount == 0 ? U.BAD : U.TEXT3);
+            }
+            return;
+        }
+
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(U.rr(U.CARD, 12, a));
         box.setPadding(U.dp(a, 10), U.dp(a, 9), U.dp(a, 10), U.dp(a, 9));
@@ -146,69 +193,71 @@ public class ModelList {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(U.tv(a, "\u2315", 15f, U.TEXT3));
 
-        TextView ic = U.tv(a, "⌕", 15f, U.TEXT3);
-        row.addView(ic);
-
-        EditText ed = DialogX.field(a, "搜索密钥备注 / 密钥 / 模型名", st.q, false);
+        final EditText ed = DialogX.field(a, "搜索密钥备注 / 密钥 / 模型名", st.q, false);
         ed.setSingleLine(true);
         ed.setTextSize(12.5f);
+        st.ed = ed;
+        ed.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus && box.getParent() != null && box.getParent() instanceof android.view.ViewGroup) {
+                ((android.view.ViewGroup) box.getParent()).scrollTo(0, box.getTop());
+            }
+        });
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         elp.leftMargin = U.dp(a, 6);
         row.addView(ed, elp);
 
-        // 命中计数 + 上一个/下一个
-        final TextView count = U.tv(a, hitCount == 0 ? "" : (Math.min(st.hitIndex + 1, hitCount) + "/" + hitCount),
+        st.countTv = U.tv(a, hitCount == 0 ? "" : (Math.min(st.hitIndex + 1, hitCount) + "/" + hitCount),
                 11f, hitCount == 0 ? U.TEXT3 : U.PRIMARY);
-        row.addView(count, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(st.countTv);
 
-        if (!st.q.isEmpty()) {
-            TextView clear = U.tv(a, "✕", 13f, U.TEXT3);
-            clear.setPadding(U.dp(a, 8), U.dp(a, 2), U.dp(a, 4), U.dp(a, 2));
-            clear.setOnClickListener(v -> { ed.setText(""); cb.onQuery(""); });
-            row.addView(clear);
-        }
+        st.clearTv = U.tv(a, "\u2715", 13f, U.TEXT3);
+        st.clearTv.setPadding(U.dp(a, 8), U.dp(a, 2), U.dp(a, 4), U.dp(a, 2));
+        st.clearTv.setOnClickListener(v -> {
+            if (st.ed != null) st.ed.setText("");
+            if (st.cb != null) st.cb.onQuery("");
+        });
+        st.clearTv.setVisibility(st.q.isEmpty() ? View.GONE : View.VISIBLE);
+        row.addView(st.clearTv);
         box.addView(row);
 
-        if (!st.q.isEmpty()) {
-            LinearLayout nav = new LinearLayout(a);
-            nav.setOrientation(LinearLayout.HORIZONTAL);
-            nav.setGravity(Gravity.CENTER_VERTICAL);
-            nav.setPadding(0, U.dp(a, 7), 0, 0);
-
-            TextView hint = U.tv(a, hitCount == 0 ? "没有命中" : "命中 " + hitCount + " 条",
-                    10.5f, hitCount == 0 ? U.BAD : U.TEXT3);
-            nav.addView(hint, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            TextView prev = U.tv(a, "‹ 上一个", 11.5f, U.PRIMARY);
-            TextView next = U.tv(a, "下一个 ›", 11.5f, U.PRIMARY);
-            for (TextView t : new TextView[]{prev, next}) {
-                t.setGravity(Gravity.CENTER);
-                t.setBackground(U.rr(U.CARD2, 9, a));
-                t.setPadding(U.dp(a, 10), U.dp(a, 6), U.dp(a, 10), U.dp(a, 6));
-                t.setClickable(true);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.leftMargin = U.dp(a, 8);
-                nav.addView(t, lp);
-            }
-            prev.setOnClickListener(v -> cb.onPrev());
-            next.setOnClickListener(v -> cb.onNext());
-            box.addView(nav);
+        // 第二行：命中提示 + 上一个 / 下一个
+        LinearLayout nav = new LinearLayout(a);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setGravity(Gravity.CENTER_VERTICAL);
+        nav.setPadding(0, U.dp(a, 7), 0, 0);
+        st.hintTv = U.tv(a, hitCount == 0 ? "没有命中" : "命中 " + hitCount + " 条",
+                10.5f, hitCount == 0 ? U.BAD : U.TEXT3);
+        nav.addView(st.hintTv, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView prev = U.tv(a, "\u2039 上一个", 11.5f, U.PRIMARY);
+        TextView next = U.tv(a, "下一个 \u203a", 11.5f, U.PRIMARY);
+        for (TextView t : new TextView[]{prev, next}) {
+            t.setGravity(Gravity.CENTER);
+            t.setBackground(U.rr(U.CARD2, 9, a));
+            t.setPadding(U.dp(a, 10), U.dp(a, 6), U.dp(a, 10), U.dp(a, 6));
+            t.setClickable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = U.dp(a, 8);
+            nav.addView(t, lp);
         }
+        prev.setOnClickListener(v -> { if (st.cb != null) st.cb.onPrev(); });
+        next.setOnClickListener(v -> { if (st.cb != null) st.cb.onNext(); });
+        nav.setVisibility(st.q.isEmpty() ? View.GONE : View.VISIBLE);
+        st.navRow = nav;
+        box.addView(nav);
 
-        // 输入即搜（不重建整个列表，交给回调）
+        // 输入即搜：监听只挂一次
         ed.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a1, int b, int c) {}
             public void onTextChanged(CharSequence s, int a1, int b, int c) {}
             public void afterTextChanged(android.text.Editable s) {
-                cb.onQuery(s == null ? "" : s.toString());
+                if (st.cb != null) st.cb.onQuery(s == null ? "" : s.toString());
             }
         });
-        return box;
     }
 
     /* ================== 一条密钥（可展开） ================== */
@@ -293,7 +342,7 @@ public class ModelList {
         tools.setPadding(0, U.dp(act, 9), 0, U.dp(act, 4));
 
         // 主按钮：一键测速（有模型才亮，没有就提示先拉取）
-        TextView test = U.bold(act, "一键测速", 12f, 0xFF10141A);
+        TextView test = U.bold(act, "一键测速", 12f, U.onPrimary());
         test.setGravity(Gravity.CENTER);
         test.setBackground(U.rr(U.PRIMARY, 10, act));
         test.setPadding(0, U.dp(act, 9), 0, U.dp(act, 9));
@@ -316,6 +365,30 @@ public class ModelList {
         flp.leftMargin = U.dp(act, 8);
         tools.addView(fetch, flp);
         card.addView(tools);
+
+        // ---------- 复制区：密钥 / 地址 / curl 一键复制（用户要的「能直接拿去用」）----------
+        LinearLayout copyRow = new LinearLayout(act);
+        copyRow.setOrientation(LinearLayout.HORIZONTAL);
+        copyRow.setPadding(0, U.dp(act, 4), 0, 0);
+        final String baseUrl = it.provider == null || it.provider.url == null
+                ? "" : it.provider.url.replaceAll("/+$", "");
+        String firstModel = "";
+        List<String> known = models(it.provider.id);
+        if (!known.isEmpty()) firstModel = known.get(0);
+        final String sampleModel = firstModel.isEmpty() ? "gpt-5.5" : firstModel;
+        final String cont = " \\\n";
+        final char Q = '"';
+        final String curl = "curl " + baseUrl + "/chat/completions" + cont
+                + "  -H " + Q + "Authorization: Bearer " + it.key.value + Q + cont
+                + "  -H " + Q + "Content-Type: application/json" + Q + cont
+                + "  -d '{" + Q + "model" + Q + ":" + Q + sampleModel + Q
+                + "," + Q + "messages" + Q + ":[{" + Q + "role" + Q + ":" + Q + "user" + Q
+                + "," + Q + "content" + Q + ":" + Q + "hi" + Q + "}]}'";
+        copyRow.addView(copyChip(act, "复制密钥", v -> U.copy(act, it.key.value, "密钥已复制")));
+        copyRow.addView(copyChip(act, "复制地址", v -> U.copy(act, baseUrl,
+                baseUrl.isEmpty() ? "这个网关没有地址" : "地址已复制：" + baseUrl)));
+        copyRow.addView(copyChip(act, "复制 curl", v -> U.copy(act, curl, "curl 命令已复制，可直接粘贴运行")));
+        card.addView(copyRow);
 
         // 次级操作：只探活这条密钥 + 额度信息
         LinearLayout probeRow = new LinearLayout(act);
@@ -359,6 +432,20 @@ public class ModelList {
             card.addView(U.tv(act, "仅显示前 400 个，共 " + ms.size() + " 个", 10.5f, U.TEXT3));
         }
         return card;
+    }
+
+    /** 小复制按钮：等宽三连中的一个 */
+    private static TextView copyChip(final Activity act, String label, View.OnClickListener cb) {
+        TextView t = U.tv(act, label, 11f, U.PRIMARY);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(U.rr(U.CARD2, 9, act));
+        t.setPadding(0, U.dp(act, 7), 0, U.dp(act, 7));
+        t.setClickable(true);
+        t.setOnClickListener(cb);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp.rightMargin = U.dp(act, 6);
+        t.setLayoutParams(lp);
+        return t;
     }
 
     /** 模型行：点一下就测速；命中标亮 */

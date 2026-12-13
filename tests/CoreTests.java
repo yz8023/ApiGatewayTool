@@ -826,5 +826,101 @@ public class CoreTests {
         gBack.groups.get(0).enabled = false;
         Model.Store gBack2 = Model.Store.parse(gBack.toJsonString());
         eq("停用态能存住", gBack2.groups.get(0).enabled, false);
+
+        System.out.println("== v2.17 主题 / 复制 / 智能诊断 ==");
+        // 深浅色 + 主题色调色板
+        com.gw.app.ui.Palette.apply(false, 0);
+        ok("深色背景是深的", com.gw.app.ui.Palette.BG == 0xFF0F1216, "");
+        ok("深色文字是亮的", com.gw.app.ui.Palette.TEXT == 0xFFE6EAF0, "");
+        int darkPrimary = com.gw.app.ui.Palette.PRIMARY;
+        com.gw.app.ui.Palette.apply(true, 0);
+        ok("浅色背景变白", com.gw.app.ui.Palette.BG == 0xFFF7F9FC, "");
+        ok("浅色文字变深", com.gw.app.ui.Palette.TEXT == 0xFF1A2028, "");
+        ok("浅色主色更深（保证可读）",
+                com.gw.app.ui.Palette.luminance(com.gw.app.ui.Palette.PRIMARY)
+                        < com.gw.app.ui.Palette.luminance(darkPrimary), "");
+        eq("浅色下主色上的字是白的", com.gw.app.ui.Palette.onPrimary(), 0xFFFFFFFF);
+        com.gw.app.ui.Palette.apply(false, 1);
+        eq("深色主题色 1 生效", com.gw.app.ui.Palette.PRIMARY, com.gw.app.ui.Palette.THEME_COLORS[1]);
+        com.gw.app.ui.Palette.apply(true, 1);
+        eq("浅色也用自己的主题色", com.gw.app.ui.Palette.PRIMARY, com.gw.app.ui.Palette.THEME_DARK[1]);
+        ok("浅色主色够深（白字可读）", com.gw.app.ui.Palette.luminance(
+                com.gw.app.ui.Palette.THEME_DARK[1]) < 0.35, "");
+        com.gw.app.ui.Palette.apply(false, 1);
+        eq("深色下主色上的字是深的", com.gw.app.ui.Palette.onPrimary(), 0xFF10141A);
+        com.gw.app.ui.Palette.apply(false, 99);   // 越界夹到最后一个
+        eq("主题色下标越界被夹住", com.gw.app.ui.Palette.PRIMARY,
+                com.gw.app.ui.Palette.THEME_COLORS[com.gw.app.ui.Palette.THEME_COLORS.length - 1]);
+        com.gw.app.ui.Palette.apply(false, -5);   // 负数夹到第一个
+        eq("主题色负下标被夹住", com.gw.app.ui.Palette.PRIMARY, com.gw.app.ui.Palette.THEME_COLORS[0]);
+
+        // 智能诊断：空库 → 提示先导入
+        App.store.providers.clear();
+        App.store.keys.clear();
+        App.store.accounts.clear();
+        App.store.models.clear();
+        App.store.settings.usageLimit = 0;
+        App.store.settings.lowBalance = 0;
+        java.util.List<com.gw.app.ui.GovLogic.Tip> t0 = com.gw.app.ui.GovLogic.tips();
+        ok("空库有提示", !t0.isEmpty(), "");
+        ok("空库提示要先导入", t0.get(0).title.contains("导入"), t0.get(0).title);
+        ok("空库评分低", com.gw.app.ui.GovLogic.healthScore() < 70, "" + com.gw.app.ui.GovLogic.healthScore());
+
+        // 有未测密钥 → 提示先测
+        Model.Provider dp = new Model.Provider("pp", "omniai", "https://sub.omniai.cc/v1");
+        App.store.providers.add(dp);
+        Model.Key mk = new Model.Key("kk", "pp", "sk-testtesttesttest");
+        mk.status = Model.Key.ST_UNKNOWN;
+        App.store.keys.add(mk);
+        App.store.invalidate();
+        boolean probeTip = false;
+        for (com.gw.app.ui.GovLogic.Tip t : com.gw.app.ui.GovLogic.tips())
+            if (t.code == com.gw.app.ui.GovLogic.ACT_PROBE) probeTip = true;
+        ok("未测时给出「一键测试」建议", probeTip, "");
+
+        // 有失败 + 有可用 → 提示改用可用密钥
+        Model.Key mk2 = new Model.Key("kk2", "pp", "sk-goodgoodgoodgood");
+        mk2.status = Model.Key.ST_OK;
+        mk2.latency = 150;
+        App.store.keys.add(mk2);
+        mk.status = Model.Key.ST_BAD;
+        App.store.invalidate();
+        boolean switchTip = false;
+        StringBuilder tipDump = new StringBuilder();
+        for (com.gw.app.ui.GovLogic.Tip t : com.gw.app.ui.GovLogic.tips()) {
+            tipDump.append(t.code).append('-').append(t.title.length()).append(" / ");
+            if (t.code == com.gw.app.ui.GovLogic.ACT_SWITCH_KEY) switchTip = true;
+        }
+        ok("失效时建议换用可用密钥", switchTip, tipDump.toString());
+        eq("最优密钥挑延迟最低", com.gw.app.ui.GovLogic.bestKey().id, "kk2");
+        ok("有可用密钥时评分回升", com.gw.app.ui.GovLogic.healthScore() > 30, "");
+
+        // 全部正常 → 第一条是「一切正常」
+        App.store.models.put("pp", java.util.Arrays.asList("gpt-5.5"));
+        Model.Account da = new Model.Account("aa", "https://sub.omniai.cc", "a@b.com");
+        da.syncedAt = System.currentTimeMillis();
+        da.balance = 20;
+        da.checkin = false;                       // 没有签到任务的账号不会产生签到建议
+        mk.status = Model.Key.ST_OK;              // 之前那把也修好了
+        App.store.accounts.add(da);
+        App.store.settings.usageLimit = 0;
+        com.gw.app.ui.GovLogic.Tip tf = com.gw.app.ui.GovLogic.tips().get(0);
+        ok("健康时提示一切正常", tf.level == 0 || tf.title.contains("正常"),
+                "level=" + tf.level + " len=" + tf.title.length());
+        ok("健康评分偏高", com.gw.app.ui.GovLogic.healthScore() >= 70,
+                "" + com.gw.app.ui.GovLogic.healthScore());
+        com.gw.app.ui.Palette.apply(false, 0);
+
+        // 外观设置存档往返
+        Model.Store th = new Model.Store();
+        th.settings.themeMode = 2;
+        th.settings.themeColor = 3;
+        Model.Store thBack = Model.Store.parse(th.toJsonString());
+        eq("深浅模式往返", thBack.settings.themeMode, 2);
+        eq("主题色往返", thBack.settings.themeColor, 3);
+        eq("默认跟随系统", new Model.Settings().themeMode, 0);
+        Model.Store bad = Model.Store.parse("{\"settings\":{\"themeMode\":9,\"themeColor\":-4}}");
+        eq("深浅模式越界被夹住", bad.settings.themeMode, 2);
+        eq("主题色越界被夹住", bad.settings.themeColor, 0);
     }
 }

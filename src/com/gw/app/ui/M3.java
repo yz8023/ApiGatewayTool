@@ -237,7 +237,7 @@ public class M3 {
                 });
                 footer.addView(sec, U.lp(0, U.dp(activity, 48), 1f));
             }
-            TextView pri = U.bold(activity, primary, 13.5f, 0xFF0B1526);
+            TextView pri = U.bold(activity, primary, 13.5f, U.onPrimary());
             pri.setGravity(Gravity.CENTER);
             pri.setBackgroundResource(R.drawable.bg_filled);
             pri.setOnClickListener(v -> { if (onPrimary != null) onPrimary.run(); });

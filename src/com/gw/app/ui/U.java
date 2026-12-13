@@ -19,30 +19,40 @@ import android.widget.Toast;
 /** UI 小工具：颜色、dp、圆角背景、文字、复制 */
 public class U {
 
-    /* 配色：深色 + 蓝紫渐变 */
-    public static final int BG = 0xFF0F1216;
-    public static final int CARD = 0xFF161A20;
-    public static final int CARD2 = 0xFF1B2027;
-    public static final int STROKE = 0xFF2C333D;
-    public static final int TEXT = 0xFFE6EAF0;
-    public static final int TEXT2 = 0xFFA8B3C1;
-    public static final int TEXT3 = 0xFF6C7684;
-    public static final int PRIMARY = 0xFF9FC2FF;
-    public static final int ACCENT = 0xFF9FC2FF;
-    public static final int ACCENT2 = 0xFF1D3A66;
-    public static final int OK = 0xFF7FD8A8;
-    public static final int WARN = 0xFFF3C56B;
-    public static final int BAD = 0xFFFFB4AB;
-    public static final int OK_BG = 0xFF15372A;
-    public static final int WARN_BG = 0xFF332A14;
-    public static final int BAD_BG = 0xFF3D1F1E;
+    /* ============================================================
+     * 配色：可切换（深色 / 浅色 / 跟随系统）+ 主题色（蓝 / 紫 / 青绿 / 珊瑚）
+     * 真正的计算在 Palette（纯逻辑、可单测），这里只是给界面用的字段。
+     * ============================================================ */
+    public static int BG, CARD, CARD2, STROKE, TEXT, TEXT2, TEXT3, PRIMARY, ACCENT, ACCENT2,
+            OK, WARN, BAD, OK_BG, WARN_BG, BAD_BG, SURFACE_2, SURFACE_3, OUTLINE, SCRIM, TAB_BG;
+    public static boolean LIGHT = false;
+    public static final String[] THEME_NAMES = Palette.THEME_NAMES;
+    public static final int[] THEME_COLORS = Palette.THEME_COLORS;
+    public static final int[] THEME_DARK = Palette.THEME_DARK;
 
-    /** M3 深色 tokent 之外，给弹层用的两档 */
-    public static final int SURFACE_2 = 0xFF232932;
-    public static final int SURFACE_3 = 0xFF2B323D;
-    public static final int OUTLINE = 0xFF2C333D;
-    public static final int SCRIM = 0x99000000;
-    public static final int TAB_BG = 0xFF1D232B;
+    static {
+        // 初始值与 Palette 深色基线保持一致（测试里直接读这些字段）
+        sync(false, 0);
+    }
+
+    public static void applyPalette(boolean light, int theme) {
+        Palette.apply(light, theme);
+        sync(light, theme);
+    }
+
+    private static void sync(boolean light, int theme) {
+        LIGHT = Palette.LIGHT;
+        BG = Palette.BG; CARD = Palette.CARD; CARD2 = Palette.CARD2; STROKE = Palette.STROKE;
+        TEXT = Palette.TEXT; TEXT2 = Palette.TEXT2; TEXT3 = Palette.TEXT3;
+        PRIMARY = Palette.PRIMARY; ACCENT = Palette.ACCENT; ACCENT2 = Palette.ACCENT2;
+        OK = Palette.OK; WARN = Palette.WARN; BAD = Palette.BAD;
+        OK_BG = Palette.OK_BG; WARN_BG = Palette.WARN_BG; BAD_BG = Palette.BAD_BG;
+        SURFACE_2 = Palette.SURFACE_2; SURFACE_3 = Palette.SURFACE_3; OUTLINE = Palette.OUTLINE;
+        SCRIM = Palette.SCRIM; TAB_BG = Palette.TAB_BG;
+    }
+
+    /** 主色上的文字：深色主题用深色字，亮色主题用白字 */
+    public static int onPrimary() { return Palette.onPrimary(); }
 
     /** 分区标题（M3 label-large，字距放大） */
     public static TextView section(Context c, String text) {

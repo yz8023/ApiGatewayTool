@@ -41,11 +41,7 @@ public final class GovView {
 
     /* ================== 数据汇总（纯逻辑，可单测） ================== */
 
-    public static long totalTokens() {
-        long s = 0;
-        for (Model.Account a : App.store.accounts) if (a.statOk && a.statTotalTokens > 0) s += a.statTotalTokens;
-        return s;
-    }
+    public static long totalTokens() { return GovLogic.totalTokens(); }
 
     public static long totalRequests() {
         long s = 0;
@@ -109,9 +105,33 @@ public final class GovView {
         return m;
     }
 
+    /* ================== 智能诊断（实现见 GovLogic，便于单测） ================== */
+
+    public static final int ACT_NONE = GovLogic.ACT_NONE;
+    public static final int ACT_PROBE = GovLogic.ACT_PROBE;
+    public static final int ACT_FETCH_MODELS = GovLogic.ACT_FETCH_MODELS;
+    public static final int ACT_PULL_ACCOUNTS = GovLogic.ACT_PULL_ACCOUNTS;
+    public static final int ACT_CHECKIN = GovLogic.ACT_CHECKIN;
+    public static final int ACT_SWITCH_KEY = GovLogic.ACT_SWITCH_KEY;
+    public static final int ACT_SET_LIMIT = GovLogic.ACT_SET_LIMIT;
+
+    public static class Tip extends GovLogic.Tip {
+        public Tip(int level, String title, String action, int code) {
+            super(level, title, action, code);
+        }
+    }
+
+    public static int healthScore() { return GovLogic.healthScore(); }
+    public static String healthText() { return GovLogic.healthText(); }
+    public static int healthColor() { return GovLogic.healthColor(); }
+    public static List<GovLogic.Tip> tips() { return GovLogic.tips(); }
+    public static Model.Key bestKey() { return GovLogic.bestKey(); }
+
     /* ================== 视图 ================== */
 
     public interface Act {
+        /** 执行一条智能建议（见 ACT_* 常量） */
+        void runTip(int code);
         void openCheckin();
         void openFallback();
         void openGateway();
@@ -122,7 +142,9 @@ public final class GovView {
     public static void fill(MainActivity host, LinearLayout list, Act cb) {
         Context c = host;
 
-        list.addView(U.section(c, "用量治理"), pad(c, 14, 0));
+        list.addView(healthCard(c, cb), U.lpm(c, -1, -2, 8));
+
+        list.addView(U.section(c, "用量治理"), pad(c, 14, 16));
         list.addView(usageCard(c, cb), U.lpm(c, -1, -2, 8));
 
         list.addView(U.section(c, "每日签到"), pad(c, 14, 16));
@@ -177,6 +199,52 @@ public final class GovView {
             r.addView(t, U.lp(0, -2, 1f));
         }
         return r;
+    }
+
+    /* -------- 智能诊断 / 健康评分 -------- */
+    private static View healthCard(Context c, final Act cb) {
+        LinearLayout card = card(c);
+        int score = healthScore();
+        int color = healthColor();
+
+        LinearLayout head = U.row(c);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(U.bold(c, "智能诊断", 13.5f, U.TEXT), U.lp(0, -2, 1f));
+        head.addView(U.chip(c, score + " 分 · " + healthText(), color,
+                score >= 85 ? U.OK_BG : (score >= 65 ? U.ACCENT2 : (score >= 40 ? U.WARN_BG : U.BAD_BG))));
+        card.addView(head);
+
+        // 评分条
+        View bar = new WaterBar(c, score / 100f, color);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, U.dp(c, 6));
+        blp.topMargin = U.dp(c, 10);
+        card.addView(bar, blp);
+
+        List<GovLogic.Tip> tips = tips();
+        for (final GovLogic.Tip tip : tips) {
+            LinearLayout row = U.col(c);
+            row.setPadding(0, U.dp(c, 10), 0, 0);
+            LinearLayout line = U.row(c);
+            line.setGravity(Gravity.TOP);
+            TextView dot = U.tv(c, "\u25cf", 10f,
+                    tip.level >= 3 ? U.BAD : (tip.level == 2 ? U.WARN : (tip.level == 1 ? U.PRIMARY : U.OK)));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(U.dp(c, 14), -2);
+            dlp.topMargin = U.dp(c, 2);
+            line.addView(dot, dlp);
+            TextView txt = U.tv(c, tip.title, 11.5f, tip.level >= 2 ? U.TEXT : U.TEXT2);
+            txt.setLineSpacing(U.dp(c, 2), 1f);
+            line.addView(txt, U.lp(0, -2, 1f));
+            row.addView(line);
+            if (tip.action != null && !tip.action.isEmpty()) {
+                TextView act = U.tv(c, tip.action + " \u203a", 11.5f, U.PRIMARY);
+                act.setClickable(true);
+                act.setPadding(U.dp(c, 14), U.dp(c, 5), 0, U.dp(c, 2));
+                act.setOnClickListener(v -> cb.runTip(tip.code));
+                row.addView(act);
+            }
+            card.addView(row);
+        }
+        return card;
     }
 
     /* -------- 用量水位 -------- */
