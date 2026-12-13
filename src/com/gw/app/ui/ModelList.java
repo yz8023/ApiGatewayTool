@@ -213,6 +213,9 @@ public class ModelList {
 
     /* ================== 一条密钥（可展开） ================== */
 
+    /** 正在拉取模型的密钥 id（MainActivity 里设置，用来显示「拉取中…」） */
+    public static String fetchingKeyId = null;
+
     public static View row(final Activity act, final Item it, final boolean open,
                            final String q, final boolean isCurrentHit,
                            final View.OnClickListener onToggle,
@@ -284,36 +287,59 @@ public class ModelList {
 
         if (!open) return card;
 
-        // ---------- 展开：这个密钥的模型 + 一键测速 ----------
+        // ---------- 展开：拉取模型 / 检测密钥 / 一键测速 ----------
         LinearLayout tools = new LinearLayout(act);
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setPadding(0, U.dp(act, 9), 0, U.dp(act, 4));
-        tools.setWeightSum(2f);
 
+        // 主按钮：一键测速（有模型才亮，没有就提示先拉取）
         TextView test = U.bold(act, "一键测速", 12f, 0xFF10141A);
         test.setGravity(Gravity.CENTER);
         test.setBackground(U.rr(U.PRIMARY, 10, act));
         test.setPadding(0, U.dp(act, 9), 0, U.dp(act, 9));
         test.setClickable(true);
         test.setOnClickListener(onTest);
-        tools.addView(test, new LinearLayout.LayoutParams(0, -2, 1f));
+        tools.addView(test, new LinearLayout.LayoutParams(0, -2, 1.15f));
 
-        TextView probe = U.tv(act, "检测此密钥", 12f, U.PRIMARY);
-        probe.setGravity(Gravity.CENTER);
-        probe.setBackground(U.rr(U.CARD2, 10, act));
-        probe.setPadding(0, U.dp(act, 9), 0, U.dp(act, 9));
+        // 拉取模型（用户要的：点密钥可以「拉取」）
+        final boolean fetching = it.key.id.equals(fetchingKeyId);
+        TextView fetch = U.bold(act, fetching ? "拉取中…" : (models(it.provider.id).isEmpty() ? "拉取模型" : "重新拉取"),
+                12f, U.PRIMARY);
+        fetch.setGravity(Gravity.CENTER);
+        fetch.setBackground(U.rr(U.CARD2, 10, act));
+        fetch.setPadding(0, U.dp(act, 9), 0, U.dp(act, 9));
+        fetch.setClickable(true);
+        fetch.setOnClickListener(v -> {
+            if (act instanceof MainActivity) ((MainActivity) act).fetchModelsForKey(it, null);
+        });
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, -2, 1f);
+        flp.leftMargin = U.dp(act, 8);
+        tools.addView(fetch, flp);
+        card.addView(tools);
+
+        // 次级操作：只探活这条密钥 + 额度信息
+        LinearLayout probeRow = new LinearLayout(act);
+        probeRow.setOrientation(LinearLayout.HORIZONTAL);
+        probeRow.setGravity(Gravity.CENTER_VERTICAL);
+        probeRow.setPadding(0, 0, 0, U.dp(act, 2));
+        TextView probe = U.tv(act, "检测此密钥 ›", 10.5f, U.PRIMARY);
         probe.setClickable(true);
         probe.setOnClickListener(v -> {
             if (act instanceof MainActivity) ((MainActivity) act).probeKeyFromModels(it);
         });
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, -2, 1f);
-        plp.leftMargin = U.dp(act, 8);
-        tools.addView(probe, plp);
-        card.addView(tools);
+        probeRow.addView(probe, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView quota = U.tv(act, Metrics.quota(it.key), 10f, U.TEXT3);
+        quota.setMaxLines(1);
+        quota.setEllipsize(TextUtils.TruncateAt.END);
+        probeRow.addView(quota);
+        card.addView(probeRow);
 
         List<String> ms = models(it.provider.id);
         if (ms.isEmpty()) {
-            TextView empty = U.tv(act, "这个网关还没有模型列表，先在「密钥」页拉取一次", 11f, U.TEXT3);
+            TextView empty = U.tv(act, fetching
+                    ? "正在通过这个网关拉取模型列表…"
+                    : "还没有模型列表，点上面的「拉取模型」用它拉一次", 11f, U.TEXT3);
             empty.setPadding(0, U.dp(act, 8), 0, 0);
             card.addView(empty);
             return card;

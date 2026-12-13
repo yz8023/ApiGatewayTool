@@ -103,6 +103,7 @@ public class MainActivity extends Activity {
         updateChrome();
         render();
         handleIntent(getIntent());
+        healAccountProviders();
         autoSyncOnStart();
     }
 
@@ -535,6 +536,34 @@ public class MainActivity extends Activity {
         probeSingle(it.provider, it.key);
     }
 
+    /** 模型页：用指定密钥从这个网关拉取模型列表（可在展开区里直接点） */
+    public void fetchModelsForKey(ModelList.Item it, Runnable after) {
+        final Model.Provider p = it.provider;
+        ModelList.fetchingKeyId = it.key.id;
+        lastStructKey = null;
+        render();
+        List<Model.Key> one = java.util.Collections.singletonList(it.key);
+        U.toast(this, "正在用 " + it.key.shortValue() + " 拉取模型列表…");
+        new Thread(() -> {
+            Engine.ListResult r = Engine.fetchModels(App.store, p, one, App.store.settings);
+            ui.post(() -> {
+                ModelList.fetchingKeyId = null;
+                if (after != null) after.run();
+                if (r.models == null || r.models.isEmpty()) {
+                    U.toast(this, "拉取失败：" + (r.error == null ? "网关没有返回模型" : r.error));
+                    lastStructKey = null;
+                    render();
+                    return;
+                }
+                App.store.models.put(p.id, r.models);
+                App.saveAsync();
+                lastStructKey = null;
+                render();
+                U.toast(this, "拉到 " + r.models.size() + " 个模型 · 点一下就能测");
+            });
+        }, "models-fetch").start();
+    }
+
     /** 单模型点即测 */
     public void testOneModel(ModelList.Item it, String model) {
         List<String> one = new ArrayList<>();
@@ -651,8 +680,10 @@ public class MainActivity extends Activity {
 
         LinearLayout foot = U.group(this);
         foot.setPadding(U.dp(this, 4), U.dp(this, 12), U.dp(this, 4), U.dp(this, 6));
-        foot.addView(U.tv(this, "共 " + all.size() + " 个密钥并列在此（含账号同步的），点开任一密钥即可一键测速全部模型",
-                11f, U.TEXT3));
+        int accN = 0;
+        for (ModelList.Item it : all) if (it.fromAccount) accN++;
+        foot.addView(U.tv(this, "共 " + all.size() + " 个密钥并列（手动 " + (all.size() - accN)
+                + " · 账号 " + accN + "）· 点开可拉取模型或测速", 11f, U.TEXT3));
         list.addView(foot);
 
         if (scrollToList >= 0) {
@@ -682,6 +713,48 @@ public class MainActivity extends Activity {
         lastStructKey = null;
         render();
         U.toast(this, "第 " + (mSearch.hitIndex + 1) + " / " + n + " 个命中");
+    }
+
+    /**
+     * 这个网关是否是「自己手动导入/新增」的（密钥页只认这种）。
+     *
+     * 账号同步出来的网关一律不算：accountId 非空，或者在旧版本同步时被标成 imported=false。
+     * 更早的存档可能两个都没打上，启动时由 healAccountProviders() 按站点补 accountId。
+     */
+    private boolean isManualProvider(Model.Provider p) {
+        if (p == null) return false;
+        if (p.accountId != null && !p.accountId.isEmpty()) return false;
+        return p.imported;
+    }
+
+    /**
+     * 启动时修一遍历史数据：没有任何手动导入密钥的「空壳/纯同步网关」标回账号归属，
+     * 避免老存档里同步出来的网关在密钥页冒充手动导入。
+     */
+    private void healAccountProviders() {
+        boolean changed = false;
+        for (Model.Provider p : App.store.providers) {
+            if (p.accountId != null && !p.accountId.isEmpty()) continue;
+            String host = SmartParser.hostOf(p.url);
+            Model.Account owner = null;
+            for (Model.Account a : App.store.accounts) {
+                String ah = a.origin().replaceFirst("^https?://", "").replaceAll("/.*$", "");
+                if (!ah.isEmpty() && ah.equalsIgnoreCase(host)) { owner = a; break; }
+            }
+            if (owner == null) continue;
+            // 这个网关下的密钥全部是站点同步来的（remoteId 非空）→ 它其实是账号网关
+            boolean allRemote = true;
+            List<Model.Key> ks = App.store.keysOf(p.id);
+            for (Model.Key k : ks) {
+                if (k.remoteId == null || k.remoteId.isEmpty()) { allRemote = false; break; }
+            }
+            if (allRemote && !ks.isEmpty()) {
+                p.accountId = owner.id;
+                p.imported = false;
+                changed = true;
+            }
+        }
+        if (changed) App.saveAsync();
     }
 
     /** 当前列表结构指纹：变化才需要重建 View 树，否则只刷新文本/状态 */
@@ -762,11 +835,19 @@ public class MainActivity extends Activity {
                     + App.store.settings.timeoutSec + "s");
         } else if (page == PAGE_ACCOUNTS) {
             tvSummary.setText(App.store.accounts.size() + " 个站点账号 · 登录后自动抓取密钥");
+        } else if (page == PAGE_MODELS) {
+            int accKeys = 0;
+            for (Model.Provider p : App.store.providers)
+                if (!isManualProvider(p)) accKeys += App.store.keysOf(p.id).size();
+            int manKeys = App.store.keys.size() - accKeys;
+            tvSummary.setText(App.store.keys.size() + " 个密钥并列 · 手动 " + manKeys
+                    + " / 账号 " + accKeys);
+            tvSummary.setContentDescription("模型页：全部密钥并列");
         } else {
             tvSummary.setContentDescription("点击检测全部密钥");
         int impProv = 0, impKeys = 0, impOk = 0;
         for (Model.Provider p : App.store.providers) {
-            if (p.accountId != null && !p.accountId.isEmpty()) continue;
+            if (!isManualProvider(p)) continue;
             impProv++;
             for (Model.Key k : App.store.keysOf(p.id)) { impKeys++; if (k.status == Model.Key.ST_OK) impOk++; }
         }
@@ -775,7 +856,7 @@ public class MainActivity extends Activity {
         }
 
         if (page == PAGE_MODELS) {
-            String mk = "models:" + mSearch.q + "|" + openKeyId + "|" + busy
+            String mk = "models:" + mSearch.q + "|" + openKeyId + "|" + ModelList.fetchingKeyId + "|" + busy
                     + "|" + App.store.providers.size() + "|" + App.store.keys.size()
                     + "|" + App.store.pings.size() + "|" + modelStructKey();
             if (mk.equals(lastStructKey) && list.getChildCount() > 0) { lightRefresh(); return; }
@@ -836,7 +917,7 @@ public class MainActivity extends Activity {
         // 按域名分组
         LinkedHashMap<String, List<Model.Provider>> groups = new LinkedHashMap<>();
         for (Model.Provider p : App.store.providers) {
-            if (p.accountId != null && !p.accountId.isEmpty()) continue;   // 账号同步的网关在「账号」页，不混进密钥页
+            if (!isManualProvider(p)) continue;   // 账号同步的网关只在「账号」页，绝不混进密钥页
             String g = (p.hostGroup == null || p.hostGroup.isEmpty()) ? SmartParser.hostOf(p.url) : p.hostGroup;
             List<Model.Provider> l = groups.get(g);
             if (l == null) { l = new ArrayList<>(); groups.put(g, l); }
