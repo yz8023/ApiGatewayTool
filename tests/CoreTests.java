@@ -997,6 +997,17 @@ public class CoreTests {
         }
         ok("没有快照时不算变动", com.gw.app.ui.GovLogic.balanceDelta("nope") == null, "");
 
+        // ===== v2.22：清理不可用 =====
+        // 只读列表也要能清理（拉取/恢复来的模型清单可能是 unmodifiable 的）
+        java.util.List<String> ro = java.util.Collections.unmodifiableList(
+                new java.util.ArrayList<>(java.util.Arrays.asList("a", "b", "c")));
+        App.store.models.put("p-ro", ro);
+        java.util.List<String> copy = new java.util.ArrayList<>(App.store.models.get("p-ro"));
+        copy.remove("b");
+        App.store.models.put("p-ro", copy);
+        eq("只读模型清单复制后可删", App.store.models.get("p-ro").toString(), "[a, c]");
+        ok("原只读列表没被改坏", ro.size() == 3, "" + ro.size());
+
         com.gw.app.ui.Palette.apply(false, 0);
 
         // 外观设置存档往返

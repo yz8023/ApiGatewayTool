@@ -601,6 +601,10 @@ public class MainActivity extends Activity {
     public final java.util.LinkedHashSet<String> picked = new java.util.LinkedHashSet<>();
     private boolean pickMode = false;     // 勾选模式（点卡片头勾选而不是展开）
     private boolean sweeping = false;     // 正在「一键测速全部」
+    /** 上一轮整轮测速的战绩：模型数 / 耗时 / 请求数（直接算「每秒几个」） */
+    private int lastSweepTotal = 0;
+    private long lastSweepMs = 0;
+    private int lastSweepOk = 0;
     /** 账号页：是否展开「完整统计 / 余额走势」（默认收起，页面更清爽） */
     private boolean accountsMore = false;
     private int scrollToList = -1;        // 渲染后滚动到该子项
@@ -712,9 +716,22 @@ public class MainActivity extends Activity {
                 + "|" + App.store.pings.size() + "|" + modelStructKey();
     }
 
+    /** 上一轮整轮测速的一行战绩文案（没测过就是空的） */
+    private String lastSweepText() {
+        if (lastSweepTotal == 0) {
+            return "测完这里会显示这一轮的耗时和速度（每秒测几个）";
+        }
+        double sec = Math.max(0.1, lastSweepMs / 1000.0);
+        String speed = String.format(java.util.Locale.US, "%.1f", lastSweepTotal / sec);
+        return "上一轮：" + lastSweepTotal + " 个模型 · " + lastSweepOk + " 可用 · 耗时 "
+                + String.format(java.util.Locale.US, "%.1f", sec) + "s · " + speed + " 个/秒";
+    }
+
     /** 模型页的结构指纹（密钥状态/模型数/测速结果变化才重建） */
     private String modelStructKey() {
         StringBuilder sb = new StringBuilder();
+        sb.append("bad=").append(badModels().size()).append('|');
+        sb.append("sweep=").append(lastSweepTotal).append('/').append(lastSweepMs).append('|');
         for (Model.Provider p : App.store.providers) {
             sb.append(p.id).append(':').append(p.name).append(',');
             List<String> ms = App.store.models.get(p.id);
@@ -751,6 +768,80 @@ public class MainActivity extends Activity {
         if (mSearch.hitIndex >= mSearch.hits.size()) mSearch.hitIndex = 0;
     }
 
+    /** 不可用模型：某网关某模型在该网关所有可用密钥上都测不通（≥2 次判定） */
+    private List<String[]> badModels() {
+        List<String[]> out = new ArrayList<>();
+        for (Model.Provider p : App.store.providers) {
+            List<String> ms = ModelList.models(p.id);
+            if (ms == null || ms.isEmpty()) continue;
+            List<Model.Key> okKeys = new ArrayList<>();
+            for (Model.Key k : App.store.keysOf(p.id)) if (k.enabled && k.status != Model.Key.ST_BAD) okKeys.add(k);
+            if (okKeys.isEmpty()) continue;
+            for (String m : ms) {
+                int tested = 0, okc = 0;
+                for (Model.Key k : okKeys) {
+                    Model.Ping pg = ModelList.pingOf(p.id, m, k.id);
+                    if (pg == null) continue;
+                    tested++;
+                    if (pg.status == Model.Key.ST_OK || pg.status == Model.Key.ST_WARN) okc++;
+                }
+                if (tested > 0 && okc == 0) out.add(new String[]{p.id, p.name, m});
+            }
+        }
+        return out;
+    }
+
+    /** 取一份可修改的模型清单副本（外部来源的列表可能是只读的） */
+    private List<String> mutableModels(String providerId) {
+        List<String> cur = App.store.models.get(providerId);
+        return cur == null ? new ArrayList<>() : new ArrayList<>(cur);
+    }
+
+    /** 从模型缓存里删掉若干模型名（复制后替换，不原地改） */
+    private void dropModels(String providerId, java.util.Collection<String> drop) {
+        if (drop == null || drop.isEmpty()) return;
+        List<String> next = mutableModels(providerId);
+        next.removeAll(drop);
+        App.store.models.put(providerId, next);
+    }
+
+    /** 一键清理不可用模型：从模型缓存里删掉测不通的模型名（站点上的模型不动） */
+    private void cleanBadModels() {
+        final List<String[]> bad = badModels();
+        if (bad.isEmpty()) {
+            U.toast(this, sweeping ? "先测完再清理" : "没有测不通的模型，很干净");
+            return;
+        }
+        StringBuilder who = new StringBuilder();
+        int n = 0;
+        for (String[] b : bad) {
+            if (n++ >= 4) { who.append("…共 ").append(bad.size()).append(" 个"); break; }
+            who.append("· ").append(b[1]).append(" / ").append(b[2]).append('\n');
+        }
+        M3.danger(this, "清理 " + bad.size() + " 个不可用模型？", who.toString()
+                + "这些模型在所有可用密钥上都测不通。清理只从本机模型清单移除，"
+                + "站点上的模型不受影响，需要时可以重新「拉取模型」。", "清理", () -> {
+            java.util.Map<String, List<String>> rm = new java.util.LinkedHashMap<>();
+            for (String[] b : bad) {
+                List<String> cur = App.store.models.get(b[0]);
+                if (cur == null) continue;
+                List<String> drop = rm.get(b[0]);
+                if (drop == null) { drop = new ArrayList<>(); rm.put(b[0], drop); }
+                drop.add(b[2]);
+            }
+            for (java.util.Map.Entry<String, List<String>> e : rm.entrySet())
+                dropModels(e.getKey(), e.getValue());
+            // 顺手把被删模型的测速记录也清掉，名单不再有这些模型
+            final java.util.Set<String> gone = new java.util.HashSet<>();
+            for (String[] b : bad) gone.add(b[0] + "\u0000" + b[2]);
+            App.store.pings.removeIf(pg -> gone.contains(pg.providerId + "\u0000" + pg.model));
+            App.saveAsync();
+            lastStructKey = null;
+            render();
+            U.toast(this, "已清理 " + bad.size() + " 个不可用模型");
+        });
+    }
+
     /** 批量测速控制条：一键测速全部 / 只测勾选的 / 全选 / 清空 */
     private View sweepBar(final List<ModelList.Item> all) {
         LinearLayout box = new LinearLayout(this);
@@ -778,7 +869,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, U.dp(this, 9), 0, 0);
-        row.setWeightSum(3f);
+        row.setWeightSum(3.3f);
 
         TextView all3 = U.bold(this, sweeping ? "测速中…" : (picked.isEmpty() ? "全部测速" : "测勾选的"),
                 12f, U.onPrimary());
@@ -818,6 +909,13 @@ public class MainActivity extends Activity {
         blp.leftMargin = U.dp(this, 8);
         row.addView(onlyBad, blp);
         box.addView(row);
+
+        if (!sweeping) {
+            // 上次整轮测速的战绩：耗时 / 速度
+            TextView last = U.tv(this, lastSweepText(), 10.5f, U.TEXT3);
+            last.setPadding(0, U.dp(this, 7), 0, 0);
+            box.addView(last);
+        }
         return box;
     }
 
@@ -849,18 +947,27 @@ public class MainActivity extends Activity {
         lastStructKey = null;
         render();
         final int[] agg = {0, 0, 0, 0};   // ok / warn / bad / timeout
+        t0 = System.currentTimeMillis();
+        lastSweepTotal = 0;
+        lastSweepMs = 0;
         // 串行推进：一个密钥跑完再跑下一个
         ui.post(() -> sweepNext(targets, 0, agg));
     }
 
     /** 串行推进：每个密钥跑完再跑下一个，避免把网关打满 */
+    private long t0 = 0;
+
     private void sweepNext(final List<ModelList.Item> targets, final int index, final int[] agg) {
         if (index >= targets.size()) {
             sweeping = false;
+            lastSweepMs = Math.max(1, System.currentTimeMillis() - t0);
+            lastSweepTotal = agg[0] + agg[1] + agg[2];
+            lastSweepOk = agg[0];
             App.saveAsync();
             lastStructKey = null;
             render();
-            U.toast(this, "全部测完：" + PingText.summary(agg[0], agg[1], agg[2], agg[3]));
+            U.toast(this, "全部测完：" + PingText.summary(agg[0], agg[1], agg[2], agg[3])
+                    + " · " + lastSweepText());
             return;
         }
         final ModelList.Item it = targets.get(index);
@@ -895,6 +1002,58 @@ public class MainActivity extends Activity {
                         ui.postDelayed(() -> sweepNext(targets, index + 1, agg), 150);
                     }
                 });
+    }
+
+    /** 测试用：当前待清理的不可用密钥数 */
+    public int unusableKeyCountForTest() { return cleanKeyCount(); }
+
+    /** 测试用：列出识别出的不可用模型 */
+    public List<String[]> debugBadModels() {
+        List<String[]> r = badModels();
+        for (Model.Provider p : App.store.providers) {
+            List<String> ms = ModelList.models(p.id);
+            StringBuilder sb = new StringBuilder("p=" + p.id + " models=" + ms + " keysOk=");
+            for (Model.Key k : App.store.keysOf(p.id))
+                sb.append(k.id).append('(').append(k.status).append(',').append(k.enabled).append(") ");
+            for (String m : ms) {
+                StringBuilder row = new StringBuilder(" " + m + ":");
+                for (Model.Key k : App.store.keysOf(p.id)) {
+                    Model.Ping pg = ModelList.pingOf(p.id, m, k.id);
+                    row.append(k.id).append('=').append(pg == null ? "none" : String.valueOf(pg.status)).append(',');
+                }
+                sb.append(row);
+            }
+            System.out.println("DBG3 " + sb);
+        }
+        return r;
+    }
+
+    /** 测试用：当前待清理的不可用模型数 */
+    public int badModelCountForTest() { return badModels().size(); }
+
+    /** 测试用：直接执行一次不可用密钥清理（跳过确认框） */
+    public void cleanUnusableKeysForTest() {
+        List<Model.Key> bad = unusableKeys();
+        App.store.keys.removeAll(bad);
+        App.store.invalidate();
+        keyPick.clear();
+        App.saveAsync();
+        lastStructKey = null;
+        render();
+    }
+
+    /** 测试用：直接执行一次不可用模型清理（跳过确认框） */
+    public void cleanBadModelsForTest() {
+        java.util.Map<String, List<String>> rm = new java.util.LinkedHashMap<>();
+        for (String[] b : badModels()) {
+            List<String> drop = rm.get(b[0]);
+            if (drop == null) { drop = new ArrayList<>(); rm.put(b[0], drop); }
+            drop.add(b[2]);
+        }
+        for (java.util.Map.Entry<String, List<String>> e : rm.entrySet())
+            dropModels(e.getKey(), e.getValue());
+        lastStructKey = null;
+        render();
     }
 
     /** 测试用：设置密钥页搜索词 */
@@ -1014,6 +1173,24 @@ public class MainActivity extends Activity {
             list.addView(U.tv(this, "没有命中的密钥，换个关键词试试（支持备注 / 密钥片段 / 模型名）",
                     11.5f, U.TEXT3), hpad(4, 10, 4, 10));
             return;
+        }
+
+        // ---------- 一键清理不可用模型（测出坏模型时才出现） ----------
+        int badModelN = badModels().size();
+        if (badModelN > 0) {
+            LinearLayout cb = U.row(this);
+            cb.setGravity(Gravity.CENTER_VERTICAL);
+            cb.setBackground(U.rr(U.CARD, 12, this));
+            cb.setPadding(U.dp(this, 13), U.dp(this, 9), U.dp(this, 10), U.dp(this, 9));
+            cb.addView(U.tv(this, badModelN + " 个模型在所有可用密钥上都测不通", 11.5f, U.TEXT2),
+                    new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView cbBtn = U.bold(this, "一键清理", 11.5f, U.BAD);
+            cbBtn.setBackground(U.rr(U.CARD2, 9, this));
+            cbBtn.setPadding(U.dp(this, 11), U.dp(this, 7), U.dp(this, 11), U.dp(this, 7));
+            cbBtn.setClickable(true);
+            cbBtn.setOnClickListener(v -> cleanBadModels());
+            cb.addView(cbBtn);
+            list.addView(cb, hpad(0, 6, 0, 6));
         }
 
         // ---------- 批量测速控制条：一键测速全部 / 勾选测 ----------
@@ -1353,6 +1530,11 @@ public class MainActivity extends Activity {
         int shown = 0;
         list.addView(keysSearchBar(), Math.min(insertAt, list.getChildCount()));
         insertAt++;
+        if (cleanKeyCount() > 0 && !keyPickMode) {
+            // 同样要插在 insertAt 处并让位，否则会被尾部清理当成残留删掉
+            list.addView(cleanBanner(), Math.min(insertAt, list.getChildCount()));
+            insertAt++;
+        }
         View smart = smartBar();
         if (smart != null) {
             list.addView(smart, Math.min(insertAt, list.getChildCount()));
@@ -1418,6 +1600,9 @@ public class MainActivity extends Activity {
 
         View footer = inf.inflate(R.layout.item_footer, list, false);
         footer.findViewById(R.id.btn_add_provider).setOnClickListener(v -> editProvider(null));
+        // 右下角有「导入」悬浮按钮，底部多留一点，别把「新增网关」压在下面
+        footer.setPadding(footer.getPaddingLeft(), footer.getPaddingTop(),
+                footer.getPaddingRight(), U.dp(this, 72));
         list.addView(footer);
     }
 
@@ -1491,6 +1676,28 @@ public class MainActivity extends Activity {
      * 密钥页的批量工具条：勾几把密钥，然后一次测速 / 启用 / 停用 / 删除 / 复制。
      * 不用长按、不用进菜单，直接在列表顶上操作。
      */
+    /** 密钥页顶部的「一键清理」提示条：有不可用密钥时才出现，直接告诉你有几把 */
+    private View cleanBanner() {
+        final int n = cleanKeyCount();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setBackground(U.rr(U.CARD, 12, this));
+        box.setPadding(U.dp(this, 13), U.dp(this, 9), U.dp(this, 10), U.dp(this, 9));
+
+        TextView txt = U.tv(this, n + " 把密钥已不可用 · 测不通 / 额度耗尽 / 过期", 11.5f, U.TEXT2);
+        txt.setMaxLines(2);
+        box.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView btn = U.bold(this, "一键清理", 11.5f, U.BAD);
+        btn.setBackground(U.rr(U.CARD2, 9, this));
+        btn.setPadding(U.dp(this, 11), U.dp(this, 7), U.dp(this, 11), U.dp(this, 7));
+        btn.setClickable(true);
+        btn.setOnClickListener(v -> cleanUnusableKeys());
+        box.addView(btn);
+        return box;
+    }
+
     private View keysBulkBar() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1521,6 +1728,7 @@ public class MainActivity extends Activity {
         row2.setPadding(0, U.dp(this, 7), 0, 0);
 
         if (!keyPickMode) {
+            row.setWeightSum(4.6f);
             TextView start = U.bold(this, "开始勾选", 12f, U.onPrimary());
             start.setGravity(Gravity.CENTER);
             start.setBackground(U.rr(U.PRIMARY, 10, this));
@@ -1531,8 +1739,10 @@ public class MainActivity extends Activity {
                 lastStructKey = null;
                 render();
             });
-            row.addView(start, new LinearLayout.LayoutParams(0, -2, 1.2f));
+            start.setSingleLine(true);
+            row.addView(start, new LinearLayout.LayoutParams(0, -2, 1.7f));
             TextView all = U.tv(this, "全选可用", 11.5f, U.PRIMARY);
+            all.setSingleLine(true);
             all.setGravity(Gravity.CENTER);
             all.setBackground(U.rr(U.CARD2, 10, this));
             all.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
@@ -1549,9 +1759,20 @@ public class MainActivity extends Activity {
                 render();
                 U.toast(this, "已选中 " + keyPick.size() + " 把可用密钥");
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1.4f);
             lp.leftMargin = U.dp(this, 8);
             row.addView(all, lp);
+            TextView clean = U.tv(this, cleanKeyCount() == 0 ? "无不可用" : "清理 " + cleanKeyCount() + " 把",
+                    11.5f, cleanKeyCount() == 0 ? U.TEXT3 : U.BAD);
+            clean.setSingleLine(true);
+            clean.setGravity(Gravity.CENTER);
+            clean.setBackground(U.rr(U.CARD2, 10, this));
+            clean.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
+            clean.setClickable(cleanKeyCount() > 0);
+            clean.setOnClickListener(v -> cleanUnusableKeys());
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1.5f);
+            clp.leftMargin = U.dp(this, 8);
+            row.addView(clean, clp);
             TextView exit = U.tv(this, "退出勾选", 11.5f, U.TEXT2);
             exit.setGravity(Gravity.CENTER);
             exit.setBackground(U.rr(U.CARD2, 10, this));
@@ -1718,6 +1939,61 @@ public class MainActivity extends Activity {
                     U.toast(this, "已删除");
                 });
     }
+
+    /** 待清理的不可用密钥（已停用的不算，避免误删用户主动关掉的） */
+    private List<Model.Key> unusableKeys() {
+        List<Model.Key> out = new ArrayList<>();
+        for (Model.Key k : App.store.keys) if (isUnusable(k)) out.add(k);
+        return out;
+    }
+
+    /**
+     * 判断一把密钥是不是「不可用」：探测结论为不可用，或站点明确标记额度耗尽/过期。
+     * 未检测（ST_UNKNOWN）不算——没测过不等于不能用。
+     */
+    private boolean isUnusable(Model.Key k) {
+        if (!k.enabled) return false;
+        if (k.status == Model.Key.ST_BAD) return true;
+        String rs = k.remoteStatus == null ? "" : k.remoteStatus.toLowerCase(java.util.Locale.ROOT);
+        return rs.contains("quota_exhausted") || rs.contains("expired") || rs.contains("disabled")
+                || rs.contains("banned") || rs.contains("invalid");
+    }
+
+    private int cleanKeyCount() { return unusableKeys().size(); }
+
+    /** 一键清理不可用密钥：先说清楚删几把、哪些，确认后才删（只删本机记录） */
+    private void cleanUnusableKeys() {
+        final List<Model.Key> bad = unusableKeys();
+        if (bad.isEmpty()) { U.toast(this, "没有不可用的密钥，很干净"); return; }
+        StringBuilder who = new StringBuilder();
+        int n = 0;
+        for (Model.Key k : bad) {
+            if (n++ >= 3) { who.append("…共 ").append(bad.size()).append(" 把"); break; }
+            Model.Provider p = App.store.provider(k.providerId);
+            who.append("· ").append(p == null ? "未知网关" : p.name).append(' ')
+               .append(FmtExt.shortId(k)).append('\n');
+        }
+        M3.danger(this, "清理 " + bad.size() + " 把不可用密钥？", who.toString()
+                + "这些密钥测出来的结论是不可用（或站点标记额度耗尽 / 过期）。"
+                + "\n只从本机删除，不会动站点上的密钥。", "清理", () -> {
+            App.store.keys.removeAll(bad);
+            App.store.invalidate();
+            keyPick.removeAll(collectIds(bad));
+            App.store.pings.removeIf(pg -> !hasKey(pg.keyId));
+            App.saveAsync();
+            lastStructKey = null;
+            render();
+            U.toast(this, "已清理 " + bad.size() + " 把不可用密钥");
+        });
+    }
+
+    private static List<String> collectIds(List<Model.Key> ks) {
+        List<String> out = new ArrayList<>();
+        for (Model.Key k : ks) out.add(k.id);
+        return out;
+    }
+
+    private boolean hasKey(String keyId) { return App.store.key(keyId) != null; }
 
     /**
      * 卡片被复用到另一个网关后，点击回调里捕获的 id 会过期：统一用 tag 标记当前归属，

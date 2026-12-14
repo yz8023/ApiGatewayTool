@@ -164,6 +164,11 @@ public class Engine {
         };
         final Semaphore sem = new Semaphore(Math.max(1, s.concurrency));
         final Model.Key best = pickBest(keys);
+        // 同一个密钥上真正的在途请求数也要限住：模型多时 s.concurrency 会把同一把密钥打到限流，
+        // 结果一堆 429 互相拖慢。这里按密钥再过一道闸，默认每把密钥最多 4 个在途。
+        final java.util.concurrent.ConcurrentHashMap<String, Semaphore> perKey =
+                new java.util.concurrent.ConcurrentHashMap<>();
+        final int perKeyCap = Math.max(1, Math.min(6, s.concurrency));
 
         for (final String model : todo) {
             pool().execute(new Runnable() {
@@ -174,10 +179,31 @@ public class Engine {
                         sem.acquire();
                         acquired = true;
                         if (best == null) return;
-                        Model.Ping p = Net.testModel(provider, best, model, s, 4);
+                        Semaphore gate = perKey.get(best.id);
+                        if (gate == null) {
+                            perKey.putIfAbsent(best.id, new Semaphore(perKeyCap));
+                            gate = perKey.get(best.id);
+                        }
+                        Model.Ping p;
+                        gate.acquire();
+                        try {
+                            p = Net.testModel(provider, best, model, s, 4);
+                        } finally {
+                            gate.release();
+                        }
                         int tries = s.retries;
                         while (p.status != Model.Key.ST_OK && tries-- > 0 && !cancel.get()) {
-                            p = Net.testModel(provider, best, model, s, 4);
+                            // 被限流 / 网关 5xx 时先退避再重试，硬冲只会更慢
+                            if (p.http == 429 || p.http >= 500) {
+                                try { Thread.sleep(250L * (s.retries - tries)); }
+                                catch (InterruptedException ignore) { return; }
+                            }
+                            gate.acquire();
+                            try {
+                                p = Net.testModel(provider, best, model, s, 4);
+                            } finally {
+                                gate.release();
+                            }
                         }
                         synchronized (store) {
                             java.util.Iterator<Model.Ping> it = store.pings.iterator();
