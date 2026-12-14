@@ -1254,7 +1254,8 @@ public class MainActivity extends Activity {
         list.addView(gcard, U.lpm(this, -1, -2, 10));
 
         LinearLayout foot = U.group(this);
-        foot.setPadding(U.dp(this, 4), U.dp(this, 12), U.dp(this, 4), U.dp(this, 6));
+        // 底部留白让开右下的「导入」悬浮按钮，否则尾注被压住看不清
+        foot.setPadding(U.dp(this, 4), U.dp(this, 12), U.dp(this, 4), U.dp(this, 78));
         int accN = 0;
         for (ModelList.Item it : all) if (it.fromAccount) accN++;
         foot.addView(U.tv(this, "共 " + all.size() + " 个密钥并列（手动 " + (all.size() - accN)
