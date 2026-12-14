@@ -518,6 +518,8 @@ public class Model {
         public boolean probeModelsEndpoint = true;
         public boolean autoProbeOnImport = true;
         public boolean exportOnlyOk = false;
+        /** 导出时按测速结果排序（可用在前、延迟低的在前） */
+        public boolean exportSortBySpeed = false;
         public String userAgent = "Mozilla/5.0 (Linux; Android 14) ApiGatewayTool/2.0";
         /** 外观：0 = 跟随系统，1 = 强制深色，2 = 强制浅色 */
         public int themeMode = 0;
@@ -545,6 +547,7 @@ public class Model {
             JSONObject o = new JSONObject();
             try {
                 o.put("concurrency", concurrency);
+                o.put("exportSortBySpeed", exportSortBySpeed);
                 o.put("timeoutSec", timeoutSec);
                 o.put("retries", retries);
                 o.put("probeModels", probeModelsEndpoint);
@@ -582,6 +585,7 @@ public class Model {
             s.gatewayPort = Math.max(1024, Math.min(65535, o.optInt("gatewayPort", 3425)));
             s.gatewayToken = o.optString("gatewayToken", "");
             s.concurrency = Math.max(1, Math.min(64, o.optInt("concurrency", 8)));
+            s.exportSortBySpeed = o.optBoolean("exportSortBySpeed", false);
             s.timeoutSec = Math.max(1, Math.min(180, o.optInt("timeoutSec", 6)));
             s.retries = Math.max(0, Math.min(5, o.optInt("retries", 0)));
             s.probeModelsEndpoint = o.optBoolean("probeModels", true);

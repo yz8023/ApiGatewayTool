@@ -1171,6 +1171,39 @@ public class MainActivity extends Activity {
     /** 测试用：当前待清理的不可用密钥数 */
     public int unusableKeyCountForTest() { return cleanKeyCount(); }
 
+    /** 测试用：打开密钥行的长按快捷面板（取第一把密钥） */
+    public void openKeyQuickForTest() {
+        for (Model.Provider p : App.store.providers) {
+            List<Model.Key> ks = App.store.keysOf(p.id);
+            if (!ks.isEmpty()) { keyQuickSheet(p, ks.get(0)); return; }
+        }
+    }
+
+    /** 测试用：设置导出排序开关 */
+    public void setExportSortForTest(boolean on) {
+        App.store.settings.exportSortBySpeed = on;
+        lastStructKey = null;
+        render();
+    }
+
+    /** 测试用：按当前导出范围生成排好序的行 */
+    public List<Exporter.Row> exportRowsForTest() {
+        List<Model.Provider> ps = new ArrayList<>(App.store.providers);
+        java.util.HashSet<String> pickedValues = new java.util.HashSet<>();
+        for (String id : exportPick) {
+            Model.Key k = App.store.key(id);
+            if (k != null) pickedValues.add(k.value);
+        }
+        List<Exporter.Row> rows = new ArrayList<>();
+        for (Exporter.Row r0 : Exporter.rows(ps, App.store.keys,
+                exportPick.isEmpty() && App.store.settings.exportOnlyOk, true)) {
+            if (!exportPick.isEmpty() && !pickedValues.contains(r0.key)) continue;
+            rows.add(r0);
+        }
+        if (App.store.settings.exportSortBySpeed) Exporter.sortBySpeed(rows);
+        return rows;
+    }
+
     /** 测试用：网关卡片原因标签文案 */
     public String reasonTagForTest(String providerId) {
         Model.Provider p = App.store.provider(providerId);
@@ -1429,6 +1462,13 @@ public class MainActivity extends Activity {
         // ---------- 批量测速控制条：一键测速全部 / 勾选测 ----------
         list.addView(sweepBar(all), hpad(0, 4, 0, 6));
 
+        // 汇总放在顶部：底部容易被右下角「导入」悬浮按钮压住
+        int accN0 = 0;
+        for (ModelList.Item it : all) if (it.fromAccount) accN0++;
+        list.addView(U.tv(this, "共 " + all.size() + " 个密钥并列（手动 "
+                + (all.size() - accN0) + " · 账号 " + accN0 + "）· 点开可拉取模型或测速",
+                10.5f, U.TEXT3), hpad(6, 0, 6, 8));
+
         int idx = 0;
         for (final ModelList.Item it : list2) {
             final boolean open = it.key.id.equals(openKeyId);
@@ -1486,14 +1526,7 @@ public class MainActivity extends Activity {
         gcard.addView(gbtn);
         list.addView(gcard, U.lpm(this, -1, -2, 10));
 
-        LinearLayout foot = U.group(this);
-        // 底部留白让开右下的「导入」悬浮按钮，否则尾注被压住看不清
-        foot.setPadding(U.dp(this, 4), U.dp(this, 12), U.dp(this, 4), U.dp(this, 78));
-        int accN = 0;
-        for (ModelList.Item it : all) if (it.fromAccount) accN++;
-        foot.addView(U.tv(this, "共 " + all.size() + " 个密钥并列（手动 " + (all.size() - accN)
-                + " · 账号 " + accN + "）· 点开可拉取模型或测速", 11f, U.TEXT3));
-        list.addView(foot);
+
 
         if (scrollToList >= 0) {
             final int target = scrollToList;
@@ -1782,7 +1815,8 @@ public class MainActivity extends Activity {
             // 只重测有问题的：全量测一轮太慢，绝大多数时候只有几把需要复核
             LinearLayout q = U.row(this);
             q.setGravity(Gravity.CENTER_VERTICAL);
-            q.addView(U.tv(this, problemN + " 把密钥没通过或没测过", 11f, U.TEXT3),
+            q.setPadding(U.dp(this, 4), 0, U.dp(this, 4), 0);
+            q.addView(U.tv(this, problemN + " 把密钥没通过或没测过", 10.5f, U.TEXT3),
                     new LinearLayout.LayoutParams(0, -2, 1f));
             TextView again = U.bold(this, "只重测这些", 11f, U.PRIMARY);
             again.setPadding(U.dp(this, 8), U.dp(this, 4), 0, U.dp(this, 4));
@@ -1850,9 +1884,7 @@ public class MainActivity extends Activity {
 
         View footer = inf.inflate(R.layout.item_footer, list, false);
         footer.findViewById(R.id.btn_add_provider).setOnClickListener(v -> editProvider(null));
-        // 右下角有「导入」悬浮按钮，底部多留一点，别把「新增网关」压在下面
-        footer.setPadding(footer.getPaddingLeft(), footer.getPaddingTop(),
-                footer.getPaddingRight(), U.dp(this, 72));
+        // 底部留白由滚动容器统一提供（104dp），这里不再额外加
         list.addView(footer);
     }
 
@@ -1873,7 +1905,8 @@ public class MainActivity extends Activity {
 
         final EditText ed = DialogX.field(this, "搜索网关 / 地址 / 备注 / 密钥片段", keyQuery, false);
         ed.setSingleLine(true);
-        ed.setTextSize(12.5f);
+        ed.setTextSize(12f);
+        ed.setMinHeight(U.dp(this, 34));
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, -2, 1f);
         elp.leftMargin = U.dp(this, 6);
         row.addView(ed, elp);
@@ -1971,10 +2004,10 @@ public class MainActivity extends Activity {
         head.addView(U.tv(this, keyPick.isEmpty() ? "未选" : "已选 " + keyPick.size(),
                 10.5f, keyPick.isEmpty() ? U.TEXT3 : U.PRIMARY));
         box.addView(head);
-        box.addView(U.tv(this, keyPickMode
-                ? "点每条密钥左侧的方框勾选；下面四个按钮直接作用在勾选的密钥上"
-                : "点「开始勾选」后可以多选，再一键测速 / 启用 / 停用 / 删除", 10.5f, U.TEXT3),
-                hpad(0, 4, 0, 0));
+        if (keyPickMode) {
+            box.addView(U.tv(this, "点每条密钥左侧的方框勾选；下面四个按钮直接作用在勾选的密钥上",
+                    10.5f, U.TEXT3), hpad(0, 4, 0, 0));
+        }
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -2545,6 +2578,17 @@ public class MainActivity extends Activity {
         rlp2.leftMargin = U.dp(this, 8);
         srow.addView(reset, rlp2);
         scope.addView(srow, U.lpm(this, -1, -2, 10));
+        scope.addView(prefRow("按测速排序（快的在前）", App.store.settings.exportSortBySpeed,
+                (btn2, on) -> {
+                    App.store.settings.exportSortBySpeed = on;
+                    App.saveAsync();
+                    lastStructKey = null;
+                    render();
+                }), U.lpm(this, -1, -2, 4));
+        scope.addView(U.tv(this, App.store.settings.exportSortBySpeed
+                        ? "导出结果会按「可用 → 受限 → 未测 → 失效」再按延迟排序"
+                        : "按导入顺序导出；打开后可用且延迟低的排在前面",
+                10f, U.TEXT3), U.lpm(this, -1, -2, 2));
         list.addView(scope, U.lpm(this, -1, -2, 8));
 
         int willExport = previewExportCount(selected);
@@ -2721,6 +2765,7 @@ public class MainActivity extends Activity {
             rows.add(r0);
         }
         if (rows.isEmpty()) { U.toast(this, "没有可导出的密钥"); return; }
+        if (App.store.settings.exportSortBySpeed) Exporter.sortBySpeed(rows);
         final String out = Exporter.build(f.id, rows);
         final String fname = "gateway-" + f.id + "." + (f.lang.equals("json") ? "json"
                 : f.lang.equals("bash") ? "sh" : f.lang.equals("markdown") ? "md"
@@ -3304,10 +3349,14 @@ public class MainActivity extends Activity {
 
         com.gw.app.ui.Sparkline chart =
                 com.gw.app.ui.Sparkline.of(this, all, 96)
+                        .markChanges(0.5)
                         .emptyText("再同步几次（或点下面的「一键拉取」）就会有余额走势");
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, U.dp(this, 96));
         clp.topMargin = U.dp(this, 10);
         box.addView(chart, clp);
+        // 图例：绿色 ↑ 是余额增加，红色 ↓ 是消耗；阈值说明写清楚，避免误读成告警
+        box.addView(U.tv(this, "图上标注＝相邻两次同步的余额变化（超过 $0.5 才标）", 10f, U.TEXT3),
+                U.lpm(this, -1, -2, 6));
         return box;
     }
 
@@ -5744,11 +5793,8 @@ public class MainActivity extends Activity {
             keyTv.setOnLongClickListener(x -> { keyMenu(p, k); return true; });
             v.findViewById(R.id.tv_msg).setOnClickListener(x -> openKeyInModels(p, k));
         }
-        // 长按整行空白处：直接复制这把密钥（不用先展开/进菜单）
-        v.setOnLongClickListener(x -> {
-            U.copy(MainActivity.this, k.value, "已复制 " + p.name + " 的密钥");
-            return true;
-        });
+        // 长按整行空白处：快捷动作面板（测速 / 复制 / 复制含地址 / 启停 / 更多）
+        v.setOnLongClickListener(x -> { keyQuickSheet(p, k); return true; });
         updateKeyRow(v, p, k);
         if (keyPickMode) {
             TextView keyTv2 = v.findViewById(R.id.tv_key);
@@ -5760,6 +5806,74 @@ public class MainActivity extends Activity {
             if (probeBtn != null) probeBtn.setVisibility(View.GONE);
         }
         return v;
+    }
+
+    /**
+     * 长按密钥行弹出的快捷动作：把最常用的四个动作放一屏，不用先进菜单再翻。
+     * 只测这一把 / 复制密钥 / 复制「密钥+地址」 / 启用停用 / 其余交给完整菜单。
+     */
+    private void keyQuickSheet(final Model.Provider p, final Model.Key k) {
+        LinearLayout body = U.col(this);
+        body.setPadding(U.dp(this, 16), U.dp(this, 4), U.dp(this, 16), U.dp(this, 8));
+        body.addView(U.mono(this, k.note == null || k.note.isEmpty() ? k.shortValue() : k.note,
+                12f, U.TEXT));
+        body.addView(U.tv(this, p.name + " · " + k.shortValue() + " · "
+                + U.statusText(k.status) + (k.latency > 0 ? " · " + k.latency + "ms" : ""),
+                10.5f, U.TEXT3), U.lpm(this, -1, -2, 4));
+
+        LinearLayout r1 = U.row(this);
+        r1.setPadding(0, U.dp(this, 12), 0, 0);
+        TextView t1 = quickBtn("只测这一把", U.PRIMARY, U.CARD2);
+        t1.setOnClickListener(v -> { M3.LastDialog.dismissAll(); probeSingle(p, k); });
+        r1.addView(t1, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView t2 = quickBtn("复制密钥", U.PRIMARY, U.CARD2);
+        t2.setOnClickListener(v -> { M3.LastDialog.dismissAll(); U.copy(this, k.value, "已复制密钥"); });
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, -2, 1f);
+        l2.leftMargin = U.dp(this, 8);
+        r1.addView(t2, l2);
+        body.addView(r1);
+
+        LinearLayout r2 = U.row(this);
+        r2.setPadding(0, U.dp(this, 8), 0, 0);
+        TextView t3 = quickBtn(k.enabled ? "停用这把" : "启用这把",
+                k.enabled ? U.TEXT2 : U.OK, U.CARD2);
+        t3.setOnClickListener(v -> {
+            M3.LastDialog.dismissAll();
+            k.setEnabled(!k.enabled);
+            App.saveAsync();
+            lastStructKey = null;
+            render();
+            U.toast(this, k.enabled ? "已启用" : "已停用");
+        });
+        r2.addView(t3, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView t4 = quickBtn("复制含地址", U.TEXT2, U.CARD2);
+        t4.setOnClickListener(v -> {
+            M3.LastDialog.dismissAll();
+            U.copy(this, k.value + "  " + (p.url == null ? "" : p.url), "已复制密钥 + 地址");
+        });
+        LinearLayout.LayoutParams l4 = new LinearLayout.LayoutParams(0, -2, 1f);
+        l4.leftMargin = U.dp(this, 8);
+        r2.addView(t4, l4);
+        body.addView(r2);
+
+        M3.Sheet.build(this)
+                .title("这把密钥")
+                .subtitle("长按快捷操作")
+                .scrollBody(body)
+                .actions("更多操作（分组 / 额度 / 删除）", () -> {
+                    M3.LastDialog.dismissAll();
+                    keyMenu(p, k);
+                }, "关闭", null)
+                .show();
+    }
+
+    private TextView quickBtn(String text, int color, int bg) {
+        TextView t = U.bold(this, text, 12f, color);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(U.rr(bg, 10, this));
+        t.setPadding(0, U.dp(this, 11), 0, U.dp(this, 11));
+        t.setClickable(true);
+        return t;
     }
 
     /** 已有行原地更新：状态点、密钥文本、延迟、状态胶囊、说明 */

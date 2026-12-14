@@ -1035,6 +1035,19 @@ public class CoreTests {
         eq("标签第二项是限流", ordered.get(1).getKey(), "限流");
         ok("最多只出两个原因", ordered.size() == 2, "" + ordered.size());
 
+        // ===== v2.25：导出按测速排序 =====
+        java.util.List<Exporter.Row> rows = new java.util.ArrayList<>();
+        Exporter.Row r1 = new Exporter.Row(); r1.key = "k-bad"; r1.status = Model.Key.ST_BAD;
+        Exporter.Row r2 = new Exporter.Row(); r2.key = "k-ok"; r2.status = Model.Key.ST_OK;
+        Exporter.Row r3 = new Exporter.Row(); r3.key = "k-unk"; r3.status = Model.Key.ST_UNKNOWN;
+        Exporter.Row r4 = new Exporter.Row(); r4.key = "k-warn"; r4.status = Model.Key.ST_WARN;
+        rows.add(r1); rows.add(r2); rows.add(r3); rows.add(r4);
+        Exporter.sortBySpeed(rows);
+        eq("可用排第一", rows.get(0).key, "k-ok");
+        eq("受限排第二", rows.get(1).key, "k-warn");
+        eq("未测排第三", rows.get(2).key, "k-unk");
+        eq("失效排最后", rows.get(3).key, "k-bad");
+
         com.gw.app.ui.Palette.apply(false, 0);
 
         // 外观设置存档往返

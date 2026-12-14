@@ -65,6 +65,35 @@ public class Exporter {
         return (m == null || m.isEmpty()) ? "" : m.get(0);
     }
 
+    /**
+     * 按测速结果排序：可用在前、受限其次、未测其后、失效最后；同档按延迟从快到慢。
+     * 导出后粘进客户端，列表顺序本身就是「先用哪个」的顺序。
+     */
+    public static void sortBySpeed(List<Row> rows) {
+        rows.sort((a, b) -> {
+            int ra = rank(a.status), rb = rank(b.status);
+            if (ra != rb) return ra - rb;
+            return Long.compare(latency(a), latency(b));
+        });
+    }
+
+    private static int rank(int status) {
+        if (status == Model.Key.ST_OK) return 0;
+        if (status == Model.Key.ST_WARN) return 1;
+        if (status == Model.Key.ST_UNKNOWN) return 2;
+        return 3;
+    }
+
+    private static long latency(Row r) {
+        if (r.key == null) return Long.MAX_VALUE;
+        for (Model.Key k : App.store.keys) {
+            if (k.value != null && k.value.equals(r.key)) {
+                return k.latency <= 0 ? Long.MAX_VALUE - 1 : k.latency;
+            }
+        }
+        return Long.MAX_VALUE - 1;
+    }
+
     public static String build(String fmt, List<Row> rows) {
         switch (fmt) {
             case "env": return env(rows);
