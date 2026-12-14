@@ -811,39 +811,114 @@ public class Model {
             return out;
         }
 
-        /** 体检一次会清掉多少条（含随失效账号网关一起走的密钥与模型缓存） */
-        public int orphanTotal() {
-            int n = orphanKeys().size() + orphanPings().size() + orphanModelProviders().size();
-            List<Provider> acc = orphanAccountProviders();
-            n += acc.size();
-            for (Provider p : acc) {
-                n += keysOf(p.id).size();
-                if (models.containsKey(p.id)) n++;
+        /** 孤儿余额走势：账号已删除，走势点还留着（会让治理页的走势图多出空账号） */
+        public List<BalancePoint> orphanHistory() {
+            List<BalancePoint> out = new ArrayList<>();
+            for (BalancePoint bp : history) {
+                boolean alive = false;
+                for (Account a : accounts) if (a.id != null && a.id.equals(bp.accountId)) { alive = true; break; }
+                if (!alive) out.add(bp);
             }
+            return out;
+        }
+
+        /**
+         * 路由组里的失效引用：组里挂着不存在的密钥 id，
+         * 或挂着的密钥本身就在待清理名单里（清理时会跟着走）。
+         * 这些引用会让路由组统计里的「可用数」对不上实际。
+         */
+        public List<String[]> orphanGroupRefs() {
+            java.util.HashSet<String> live = liveKeyIds();
+            List<String[]> out = new ArrayList<>();
+            for (RouteGroup g : groups) {
+                if (g.keyIds == null) continue;
+                for (String kid : g.keyIds) if (kid == null || !live.contains(kid)) out.add(new String[]{g.id, kid});
+            }
+            return out;
+        }
+
+        /** 会被清掉的密钥 id：所属网关已删，或网关指向的账号已删 */
+        public java.util.HashSet<String> deadKeyIds() {
+            java.util.HashSet<String> out = new java.util.HashSet<>();
+            java.util.HashSet<String> deadProv = new java.util.HashSet<>();
+            for (Provider p : orphanAccountProviders()) deadProv.add(p.id);
+            for (Key k : keys) {
+                if (k == null) continue;
+                if (k.providerId == null || !hasProvider(k.providerId) || deadProv.contains(k.providerId))
+                    out.add(k.id);
+            }
+            return out;
+        }
+
+        /** 清理后仍然存在的密钥 id：引用判定一律以此为准 */
+        public java.util.HashSet<String> liveKeyIds() {
+            java.util.HashSet<String> dead = deadKeyIds();
+            java.util.HashSet<String> out = new java.util.HashSet<>();
+            for (Key k : keys) if (k != null && k.id != null && !dead.contains(k.id)) out.add(k.id);
+            return out;
+        }
+
+        /**
+         * 体检一次会清掉多少条。口径和 sanitize() 完全一致：
+         * 孤儿测速 + 孤儿组引用 + 孤儿密钥 + 孤儿模型缓存 + 孤儿走势 + 失效账号网关（含名下密钥与模型缓存）。
+         */
+        public int orphanTotal() {
+            java.util.HashSet<String> dead = deadKeyIds();
+            java.util.HashSet<String> live = liveKeyIds();
+            int n = dead.size();
+            for (Ping pg : pings) if (pg.keyId == null || !live.contains(pg.keyId)) n++;
+            for (RouteGroup g : groups) {
+                if (g.keyIds == null) continue;
+                for (String kid : g.keyIds) if (kid == null || !live.contains(kid)) n++;
+            }
+            java.util.HashSet<String> deadProv = new java.util.HashSet<>();
+            for (Provider p : orphanAccountProviders()) deadProv.add(p.id);
+            for (String pid : models.keySet()) {
+                if (!hasProvider(pid) || deadProv.contains(pid)) n++;
+            }
+            n += orphanHistory().size();
+            n += deadProv.size();
             return n;
         }
 
-        /** 一次性清掉所有孤儿数据，返回清掉的条数 */
+        /** 一次性清掉所有孤儿数据，返回清掉的条数（与 orphanTotal() 对齐） */
         public int sanitize() {
             int n = 0;
-            // 顺序有讲究：先清孤儿测速（按「密钥还在不在」判定），再删孤儿密钥；
-            // 反过来的话，刚被删掉的密钥留下的测速记录就没人认领了。
-            List<Ping> ok2 = orphanPings();
-            if (!ok2.isEmpty()) { pings.removeAll(ok2); n += ok2.size(); }
-            List<Key> ok1 = orphanKeys();
-            if (!ok1.isEmpty()) { keys.removeAll(ok1); n += ok1.size(); }
-            for (String pid : orphanModelProviders()) { models.remove(pid); n++; }
-            List<Provider> ok4 = orphanAccountProviders();
-            if (!ok4.isEmpty()) {
-                for (Provider p : ok4) {
-                    List<Key> ks = new ArrayList<>(keysOf(p.id));
-                    keys.removeAll(ks);
-                    n += ks.size();
-                    if (models.remove(p.id) != null) n++;
+            // 先把「谁会被删」一次性算清楚，再动数据：反过来的话，刚删掉的密钥
+            // 会留下没人认领的测速记录，组里的引用也会变成新的孤儿。
+            java.util.HashSet<String> dead = deadKeyIds();
+            java.util.HashSet<String> live = liveKeyIds();
+            java.util.HashSet<String> deadProv = new java.util.HashSet<>();
+            for (Provider p : orphanAccountProviders()) deadProv.add(p.id);
+
+            List<Ping> deadPings = new ArrayList<>();
+            for (Ping pg : pings) if (pg.keyId == null || !live.contains(pg.keyId)) deadPings.add(pg);
+            if (!deadPings.isEmpty()) { pings.removeAll(deadPings); n += deadPings.size(); }
+
+            for (RouteGroup g : groups) {
+                if (g.keyIds == null) continue;
+                List<String> keep = new ArrayList<>();
+                for (String kid : g.keyIds) {
+                    // 删掉两类：待清理的密钥、以及本来就不存在的 id
+                    if (kid == null || !live.contains(kid)) n++; else keep.add(kid);
                 }
-                providers.removeAll(ok4);
-                n += ok4.size();
+                if (keep.size() != g.keyIds.size()) g.keyIds = keep;
             }
+
+            List<Key> deadKeys = new ArrayList<>();
+            for (Key k : keys) if (k != null && dead.contains(k.id)) deadKeys.add(k);
+            if (!deadKeys.isEmpty()) { keys.removeAll(deadKeys); n += deadKeys.size(); }
+
+            List<BalancePoint> ok5 = orphanHistory();
+            if (!ok5.isEmpty()) { history.removeAll(ok5); n += ok5.size(); }
+
+            List<String> deadModelProv = new ArrayList<>();
+            for (String pid : models.keySet()) if (!hasProvider(pid) || deadProv.contains(pid)) deadModelProv.add(pid);
+            for (String pid : deadModelProv) { models.remove(pid); n++; }
+
+            List<Provider> ok4 = orphanAccountProviders();
+            if (!ok4.isEmpty()) { providers.removeAll(ok4); n += ok4.size(); }
+
             invalidate();
             return n;
         }

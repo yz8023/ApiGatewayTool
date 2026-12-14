@@ -5875,24 +5875,26 @@ public class MainActivity extends Activity {
         LinearLayout body = U.col(this);
         body.setPadding(U.dp(this, 16), U.dp(this, 4), U.dp(this, 16), U.dp(this, 8));
         if (total == 0) {
-            body.addView(U.tv(this, "结构很干净：没有孤儿密钥、孤儿测速记录、孤儿模型缓存或失效的账号网关。",
-                    12f, U.OK));
+            body.addView(U.tv(this, "结构很干净：没有孤儿密钥、孤儿测速记录、孤儿模型缓存、"
+                    + "失效账号网关、孤儿余额走势或失效的路由组引用。", 12f, U.OK));
         } else {
             // 条数已经在副标里说过一次了，正文不再重复
-            body.addView(U.tv(this, "按类清点如下，点右下角「一键清理」即可全部清掉：",
-                    11.5f, U.faintText()), U.lpm(this, -1, -2, 6));
+
+            final List<Model.BalancePoint> ok5 = App.store.orphanHistory();
+            final List<String[]> ok6 = App.store.orphanGroupRefs();
             String[][] rows = {
-                    {"孤儿密钥", ok1.size() + " 把", "所属网关已被删除"},
+                    {"孤儿密钥", ok1.size() + " 把", "所属网关（或网关指向的账号）已被删除"},
                     {"孤儿测速记录", ok2.size() + " 条", "对应密钥已不存在"},
                     {"孤儿模型缓存", ok3.size() + " 个网关", "网关已删除但模型清单还在"},
                     {"失效账号网关", ok4.size() + " 个", ok4Sub(ok4)},
+                    {"孤儿余额走势", ok5.size() + " 个点", "账号已删除但走势点还留着"},
+                    {"失效路由组引用", ok6.size() + " 处", "组里还挂着不存在的密钥 id"},
             };
             for (String[] r : rows) {
-                if ("0 把".equals(r[1]) || "0 条".equals(r[1]) || "0 个网关".equals(r[1])
-                        || "0 个".equals(r[1])) continue;
+                if (r[1].startsWith("0 ")) continue;
                 LinearLayout row = U.row(this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
+                row.setPadding(0, U.dp(this, 7), 0, U.dp(this, 7));
                 LinearLayout mid = U.col(this);
                 mid.addView(U.bold(this, r[0], 12f, U.TEXT));
                 mid.addView(U.tv(this, r[2], 10.5f, U.faintText()));
@@ -5900,8 +5902,9 @@ public class MainActivity extends Activity {
                 row.addView(U.tv(this, r[1], 12f, U.BAD));
                 body.addView(row);
             }
-            body.addView(U.tv(this, "这些数据不影响正常使用，但会让统计数字虚高、导出时出现幽灵条目。"
-                    + "清理只动本机，不涉及任何站点。", 10.5f, U.faintText()), U.lpm(this, -1, -2, 8));
+            // 一句话说清「要不要紧」+「动了什么」，太长会被底部按钮挤掉
+            body.addView(U.tv(this, "不影响使用，只是统计虚高；清理只动本机，不碰站点。",
+                    10.5f, U.faintText()), U.lpm(this, -1, -2, 6));
         }
 
         M3.Sheet sh = M3.Sheet.build(this).title("数据体检")
@@ -5913,7 +5916,12 @@ public class MainActivity extends Activity {
                 App.saveAsync();
                 lastStructKey = null;
                 render();
-                U.toast(this, "已清理 " + n + " 条残留数据");
+                // 清完把结论说全：清了几条、还剩几条（正常应当为 0），
+                // 不让用户带着「到底清完没」的疑问关掉弹层。
+                int left = App.store.orphanTotal();
+                U.toast(this, left == 0
+                        ? ("已清理 " + n + " 条残留数据，现在结构很干净")
+                        : ("已清理 " + n + " 条，还剩 " + left + " 条"));
             }, "关闭", null);
         } else {
             sh.actions(null, null, "关闭", null);

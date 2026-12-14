@@ -844,6 +844,46 @@ public class CoreTests {
 
         System.out.println("== v2.17 主题 / 复制 / 智能诊断 ==");
         // 深浅色 + 主题色调色板
+        // ===== v2.32：体检覆盖走势与路由组引用 =====
+        Model.Store hx = new Model.Store();
+        Model.Provider hxp = new Model.Provider("hxp1", "活着", "https://x.example");
+        hx.providers.add(hxp);
+        Model.Key hxk = new Model.Key(); hxk.id = "hxk1"; hxk.providerId = "hxp1";
+        hx.keys.add(hxk);
+        Model.Provider deadp = new Model.Provider("hxdead", "已删网关", "https://d.example");
+        deadp.accountId = "no-such-account";
+        hx.providers.add(deadp);
+        Model.Key dpk = new Model.Key(); dpk.id = "dpk1"; dpk.providerId = "hxdead";
+        hx.keys.add(dpk);
+        // 账户走势：一个活账号 + 一个已删账号
+        Model.Account live = new Model.Account();
+        live.id = "acc_live";
+        hx.accounts.add(live);
+        Model.BalancePoint bp1 = new Model.BalancePoint(); bp1.accountId = "acc_live"; bp1.at = 1; bp1.balance = 5;
+        Model.BalancePoint bp2 = new Model.BalancePoint(); bp2.accountId = "acc_gone"; bp2.at = 2; bp2.balance = 7;
+        Model.BalancePoint bp3 = new Model.BalancePoint(); bp3.accountId = "acc_gone"; bp3.at = 3; bp3.balance = 9;
+        hx.history.add(bp1); hx.history.add(bp2); hx.history.add(bp3);
+        // 路由组：一把活的 + 一把已删的 + 一个从来就不存在的 id
+        Model.RouteGroup hxg = new Model.RouteGroup("hxg1", "组一");
+        hxg.keyIds.add("hxk1"); hxg.keyIds.add("dpk1"); hxg.keyIds.add("ghost-id");
+        hx.groups.add(hxg);
+        eq("孤儿走势认出 2 个点", hx.orphanHistory().size(), 2);
+        ok("组里有 2 处失效引用", hx.orphanGroupRefs().size() == 2,
+                "refs=" + hx.orphanGroupRefs().size() + " keys=" + hx.keys.size()
+                        + " groups=" + hx.groups.size() + " gkeys=" + hxg.keyIds);
+        int hxTotal = hx.orphanTotal();
+        System.out.println("体检测得 hxTotal=" + hxTotal);
+        int hxCleaned = hx.sanitize();
+        eq("体检总数与清理条数一致", hxCleaned, hxTotal);
+        eq("清完走势只剩活账号那一条", hx.history.size(), 1);
+        ok("清完组里只剩活密钥", hxg.keyIds.size() == 1,
+                "gkeys=" + hxg.keyIds + " keys=" + hx.keys.size());
+        ok("清完组里保留的是活密钥", hxg.keyIds.get(0).equals("hxk1"), hxg.keyIds.toString());
+        eq("清完再体检是 0（含走势与组引用）", hx.orphanTotal(), 0);
+        eq("二次清理也返回 0", hx.sanitize(), 0);
+        ok("活数据没被误删", hx.providers.size() == 1 && hx.keys.size() == 1
+                && hx.keys.get(0).id.equals("hxk1") && hx.history.size() == 1, "");
+
         // 浅色主题的次要文字：白底对比度要过 4.5，深色主题保持原值
         com.gw.app.ui.Palette.apply(true, 0);
         ok("浅色次要文字对比度>=4.5", contrast(com.gw.app.ui.Palette.faintText(), 0xFFFFFFFF) >= 4.5,
@@ -1114,6 +1154,9 @@ public class CoreTests {
         ok("帮助讲了数据体检", all.contains("数据体检"), "");
         ok("帮助讲了体检能清哪几类", all.contains("孤儿密钥") && all.contains("孤儿测速记录")
                 && all.contains("孤儿模型缓存") && all.contains("失效的账号网关"), "");
+        // v2.32 扩展的两类也要写进指南
+        ok("帮助讲了孤儿余额走势", all.contains("孤儿余额走势"), "");
+        ok("帮助讲了失效路由组引用", all.contains("失效的路由组引用"), "");
 
         // ===== v2.31：数据体检（孤儿数据） =====
         Model.Store hs = new Model.Store();
