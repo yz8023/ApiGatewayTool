@@ -1,9 +1,9 @@
-# 网关密钥管家 v2.34（Android）
+# 网关密钥管家 v2.35（Android）
 
 批量检测 / 管理 AI 网关（中转站）的 API 密钥：粘贴任意文本自动识别网关与密钥、按地址自动归组、
 一键并发探活、11 种格式一键导出到其它 app。
 
-* 安装包：**`GatewayKeyManager-v2.34.apk`**（467 KB，Android 7.0+，已签名，含 OkHttp）
+* 安装包：**`GatewayKeyManager-v2.35.apk`**（467 KB，Android 7.0+，已签名，含 OkHttp）
 * Release：<https://github.com/yz8023/ApiGatewayTool/releases/latest>
 * 源码：`src/`，纯 Java + XML 布局，无 Gradle，**6 秒命令行出包**
 

@@ -1157,6 +1157,7 @@ public class CoreTests {
         // v2.32 扩展的两类也要写进指南
         ok("帮助讲了孤儿余额走势", all.contains("孤儿余额走势"), "");
         ok("帮助讲了失效路由组引用", all.contains("失效的路由组引用"), "");
+        ok("帮助讲了清空全部数据会连账号一起清", all.contains("清空全部数据") && all.contains("含密码"), "");
 
         // ===== v2.31：数据体检（孤儿数据） =====
         Model.Store hs = new Model.Store();

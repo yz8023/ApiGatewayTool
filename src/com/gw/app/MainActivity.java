@@ -1217,6 +1217,9 @@ public class MainActivity extends Activity {
         return App.store.orphanTotal();
     }
 
+    /** 测试用：打开清空全部数据的确认框 */
+    public void clearAllForTest() { clearEverythingConfirm(); }
+
     /** 测试用：执行一次数据体检清理 */
     public int sanitizeForTest() {
         int n = App.store.sanitize();
@@ -3037,18 +3040,8 @@ public class MainActivity extends Activity {
         g3.addView(actionRow("数据体检", healthSub(), R.drawable.ic_sort, false,
                 this::healthCheckSheet));
         g3.addView(divider());
-        g3.addView(actionRow("清空全部数据", R.drawable.ic_delete, true,
-                () -> M3.danger(this, "清空全部数据", "将删除所有网关、密钥和模型缓存，此操作无法撤销。",
-                        "全部清空", () -> {
-                            App.store.providers.clear();
-                            App.store.keys.clear();
-                            App.store.models.clear();
-                            App.store.pings.clear();
-                            App.store.invalidate();
-                            App.saveAsync();
-                            render();
-                            U.toast(this, "已清空");
-                        })));
+        g3.addView(actionRow("清空全部数据", "网关 / 密钥 / 模型 / 测速 / 账号 / 走势全部删除，不可撤销",
+                R.drawable.ic_delete, true, this::clearEverythingConfirm));
         list.addView(g3, U.lpm(this, -1, -2, 8));
 
         list.addView(U.section(this, "关于"), hpad(4, 22, 4, 0));
@@ -5798,7 +5791,32 @@ public class MainActivity extends Activity {
         return actionRow(label, null, icon, danger, onClick);
     }
 
-    /** 设置页数据体检行的副标题：没残留时说明「无残留」，有残留时直接报数（入口即是入口，也是状态） */
+    /**
+     * 清空全部数据：以前只清网关/密钥/模型/测速，账号、余额走势、统计快照、路由组
+     * 都还留着，清完还会被体检报成"残留"。现在一次清干净，并明确告诉用户会清什么。
+     */
+    private void clearEverythingConfirm() {
+        M3.danger(this, "清空全部数据",
+                "将删除本机保存的全部内容：网关、密钥、账号（含密码）、模型缓存、测速记录、"
+                        + "余额走势、统计快照和路由组。站点上的数据不受影响，但本机无法恢复，"
+                        + "建议先「备份全部数据」。",
+                "全部清空", () -> {
+                    App.store.providers.clear();
+                    App.store.keys.clear();
+                    App.store.models.clear();
+                    App.store.pings.clear();
+                    App.store.accounts.clear();
+                    App.store.history.clear();
+                    App.store.groups.clear();
+                    App.store.invalidate();
+                    App.saveAsync();
+                    lastStructKey = null;
+                    render();
+                    U.toast(this, "已清空全部本机数据");
+                });
+    }
+
+    /** 设置页数据体检行的副标题    /** 设置页数据体检行的副标题：没残留时说明「无残留」，有残留时直接报数（入口即是入口，也是状态） */
     private String healthSub() {
         int n = App.store.orphanTotal();
         return n == 0 ? "无残留，六类数据都对得上号"
