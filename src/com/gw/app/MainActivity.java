@@ -5875,8 +5875,8 @@ public class MainActivity extends Activity {
         LinearLayout body = U.col(this);
         body.setPadding(U.dp(this, 16), U.dp(this, 4), U.dp(this, 16), U.dp(this, 8));
         if (total == 0) {
-            body.addView(U.tv(this, "结构很干净：没有孤儿密钥、孤儿测速记录、孤儿模型缓存、"
-                    + "失效账号网关、孤儿余额走势或失效的路由组引用。", 12f, U.OK));
+            body.addView(U.tv(this, "六类残留都是 0：密钥、测速记录、模型缓存、账号网关、"
+                    + "余额走势、路由组引用全都对得上号。", 12f, U.OK));
         } else {
             // 条数已经在副标里说过一次了，正文不再重复
 
