@@ -3034,7 +3034,7 @@ public class MainActivity extends Activity {
         g3.addView(divider());
         g3.addView(actionRow("从文件导入", R.drawable.ic_upload, false, this::openFilePicker));
         g3.addView(divider());
-        g3.addView(actionRow("数据体检（清理孤儿数据）", R.drawable.ic_sort, false,
+        g3.addView(actionRow("数据体检", healthSub(), R.drawable.ic_sort, false,
                 this::healthCheckSheet));
         g3.addView(divider());
         g3.addView(actionRow("清空全部数据", R.drawable.ic_delete, true,
@@ -5795,8 +5795,28 @@ public class MainActivity extends Activity {
 
     /** 可点行：图标 + 文字 + 右箭头 */
     private View actionRow(String label, int icon, boolean danger, Runnable onClick) {
+        return actionRow(label, null, icon, danger, onClick);
+    }
+
+    /** 设置页数据体检行的副标题：没残留时说明「无残留」，有残留时直接报数（入口即是入口，也是状态） */
+    private String healthSub() {
+        int n = App.store.orphanTotal();
+        return n == 0 ? "无残留，六类数据都对得上号"
+                : ("发现 " + n + " 条残留，可一键清理（只动本机）");
+    }
+
+    /** 带一行灰色说明的设置行：说明能省就省在标题下面，不另占一段 */
+    private View actionRow(String label, String sub, int icon, boolean danger, Runnable onClick) {
         View row = LayoutInflater.from(this).inflate(R.layout.item_action_row, list, false);
         ((TextView) row.findViewById(R.id.tv_label)).setText(label);
+        TextView subTv = row.findViewById(R.id.tv_sub);
+        if (sub != null && !sub.isEmpty()) {
+            subTv.setText(sub);
+            subTv.setVisibility(View.VISIBLE);
+            subTv.setTextColor(danger ? U.alpha(U.BAD, 0.85f) : U.faintText());
+        } else {
+            subTv.setVisibility(View.GONE);
+        }
         ((TextView) row.findViewById(R.id.tv_label)).setTextColor(danger ? U.BAD : U.TEXT);
         ImageView ic = row.findViewById(R.id.img_icon);
         if (icon == 0) ic.setVisibility(View.GONE);
