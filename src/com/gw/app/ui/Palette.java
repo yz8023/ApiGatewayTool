@@ -21,6 +21,9 @@ public final class Palette {
 
     static { apply(false, 0); }
 
+    /** 浅色主题下「次次要点」的文字色：比 TEXT3 再深一档，白底约 5.1 对比度 */
+    public static int faintText() { return LIGHT ? 0xFF5C6674 : TEXT3; }
+
     public static void apply(boolean light, int theme) {
         LIGHT = light;
         int accent = THEME_COLORS[Math.max(0, Math.min(THEME_COLORS.length - 1, theme))];

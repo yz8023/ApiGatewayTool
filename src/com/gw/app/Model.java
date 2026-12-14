@@ -755,6 +755,99 @@ public class Model {
         /** 数据变动后调用（可选；带版本号的列表会自动感知结构变化） */
         public void invalidate() { keyIndex = null; }
 
+        /* ================= 数据一致性 ================= */
+
+        /** 孤儿密钥：所属网关已经不存在的 */
+        public List<Key> orphanKeys() {
+            List<Key> out = new ArrayList<>();
+            for (Key k : keys) {
+                boolean alive = false;
+                for (Provider p : providers) if (p.id.equals(k.providerId)) { alive = true; break; }
+                if (!alive) out.add(k);
+            }
+            return out;
+        }
+
+        /** 孤儿测速记录：密钥已删，或密钥所属的网关已删 */
+        public List<Ping> orphanPings() {
+            List<Ping> out = new ArrayList<>();
+            for (Ping pg : pings) {
+                boolean alive = false;
+                for (Key k : keys) {
+                    if (k.id == null || !k.id.equals(pg.keyId)) continue;
+                    if (hasProvider(k.providerId)) { alive = true; break; }
+                }
+                if (!alive) out.add(pg);
+            }
+            return out;
+        }
+
+        public boolean hasProvider(String id) {
+            if (id == null) return false;
+            for (Provider p : providers) if (p != null && id.equals(p.id)) return true;
+            return false;
+        }
+
+        /** 孤儿模型缓存：网关已经不存在的 */
+        public List<String> orphanModelProviders() {
+            List<String> out = new ArrayList<>();
+            for (String pid : models.keySet()) {
+                boolean alive = false;
+                for (Provider p : providers) if (p.id.equals(pid)) { alive = true; break; }
+                if (!alive) out.add(pid);
+            }
+            return out;
+        }
+
+        /** 孤儿账号网关：网关指向的账号已被删除 */
+        public List<Provider> orphanAccountProviders() {
+            List<Provider> out = new ArrayList<>();
+            for (Provider p : providers) {
+                if (p.accountId == null || p.accountId.isEmpty()) continue;
+                boolean alive = false;
+                for (Account a : accounts) if (a.id.equals(p.accountId)) { alive = true; break; }
+                if (!alive) out.add(p);
+            }
+            return out;
+        }
+
+        /** 体检一次会清掉多少条（含随失效账号网关一起走的密钥与模型缓存） */
+        public int orphanTotal() {
+            int n = orphanKeys().size() + orphanPings().size() + orphanModelProviders().size();
+            List<Provider> acc = orphanAccountProviders();
+            n += acc.size();
+            for (Provider p : acc) {
+                n += keysOf(p.id).size();
+                if (models.containsKey(p.id)) n++;
+            }
+            return n;
+        }
+
+        /** 一次性清掉所有孤儿数据，返回清掉的条数 */
+        public int sanitize() {
+            int n = 0;
+            // 顺序有讲究：先清孤儿测速（按「密钥还在不在」判定），再删孤儿密钥；
+            // 反过来的话，刚被删掉的密钥留下的测速记录就没人认领了。
+            List<Ping> ok2 = orphanPings();
+            if (!ok2.isEmpty()) { pings.removeAll(ok2); n += ok2.size(); }
+            List<Key> ok1 = orphanKeys();
+            if (!ok1.isEmpty()) { keys.removeAll(ok1); n += ok1.size(); }
+            for (String pid : orphanModelProviders()) { models.remove(pid); n++; }
+            List<Provider> ok4 = orphanAccountProviders();
+            if (!ok4.isEmpty()) {
+                for (Provider p : ok4) {
+                    List<Key> ks = new ArrayList<>(keysOf(p.id));
+                    keys.removeAll(ks);
+                    n += ks.size();
+                    if (models.remove(p.id) != null) n++;
+                }
+                providers.removeAll(ok4);
+                n += ok4.size();
+            }
+            invalidate();
+            return n;
+        }
+
         public List<Key> keysOf(String providerId) {
             // 版本号 = 列表结构变更次数。只比 size 会踩坑：clear() 后重新填回同样多
             // 的密钥时长度不变，索引不会失效，界面就会拿着旧对象渲染（v2.6 排查过）。

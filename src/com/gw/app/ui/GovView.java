@@ -164,7 +164,7 @@ public final class GovView {
 
         list.addView(U.tv(c, "\u00b7 治理页只做统计与提醒，不会修改站点上的任何设置\n"
                 + "\u00b7 脱敏规则只作用于本机复制 / 导出的文本\n"
-                + "\u00b7 签到按账号独立执行，结果会写回账号卡片", 11.5f, U.TEXT3), pad(c, 16, 14));
+                + "\u00b7 签到按账号独立执行，结果会写回账号卡片", 11.5f, U.faintText()), pad(c, 16, 14));
     }
 
     /** 密钥的显示名（备注优先，其次站点 + 短标识） */
@@ -194,7 +194,7 @@ public final class GovView {
         LinearLayout r = U.row(c);
         r.addView(U.bold(c, title, 13.5f, U.TEXT), U.lp(0, -2, 1f));
         if (right != null && !right.isEmpty()) {
-            TextView t = U.tv(c, right, 11f, U.TEXT3);
+            TextView t = U.tv(c, right, 11f, U.faintText());
             t.setGravity(Gravity.END);
             r.addView(t, U.lp(0, -2, 1f));
         }
@@ -284,7 +284,7 @@ public final class GovView {
         int barColor = level == 2 ? U.BAD : (level == 1 ? U.WARN : U.PRIMARY);
         card.addView(U.tv(c, limit <= 0 ? "未设用量上限 · 点下面设置"
                         : FmtExt.usageText(tok, limit),
-                limit <= 0 ? 11.5f : 12.5f, level == 0 ? U.TEXT3 : barColor),
+                limit <= 0 ? 11.5f : 12.5f, level == 0 ? U.faintText() : barColor),
                 U.lpm(c, -1, -2, 12));
         View bar = new WaterBar(c, limit <= 0 ? 0 : (float) Math.min(1.0, tok / (double) limit), barColor);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, U.dp(c, 8));
@@ -322,7 +322,7 @@ public final class GovView {
         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(0, -2, 1f);
         gl.leftMargin = U.dp(c, 8);
         grid.addView(cell(c, "最长连续", bestN > 0 ? bestN + " 天" : "\u2014",
-                bestN > 0 ? U.WARN : U.TEXT3, bestN > 0 ? best : "还没有记录"), gl);
+                bestN > 0 ? U.WARN : U.faintText(), bestN > 0 ? best : "还没有记录"), gl);
         card.addView(grid, U.lpm(c, -1, -2, 10));
 
         for (Model.Account a : App.store.accounts) {
@@ -335,12 +335,12 @@ public final class GovView {
                     ok ? U.OK : U.WARN, ok ? U.OK_BG : U.WARN_BG);
             r.addView(chip);
             if (a.checkinStreak > 0) {
-                TextView s = U.tv(c, " " + a.checkinStreak + " 天", 11f, U.TEXT3);
+                TextView s = U.tv(c, " " + a.checkinStreak + " 天", 11f, U.faintText());
                 r.addView(s);
             }
             card.addView(r, U.lpm(c, -1, -2, 10));
             if (a.checkinStatus != null && !a.checkinStatus.isEmpty()) {
-                card.addView(U.tv(c, a.checkinStatus, 11f, U.TEXT3), U.lpm(c, -1, -2, 2));
+                card.addView(U.tv(c, a.checkinStatus, 11f, U.faintText()), U.lpm(c, -1, -2, 2));
             }
             card.addView(divider(c));
         }
@@ -367,7 +367,7 @@ public final class GovView {
             if (k.status == Model.Key.ST_OK && (main == null || k.latency < main.latency)) main = k;
         }
         if (main == null) {
-            card.addView(U.tv(c, "还没有可用主密钥，先检测一次", 11.5f, U.TEXT3), U.lpm(c, -1, -2, 10));
+            card.addView(U.tv(c, "还没有可用主密钥，先检测一次", 11.5f, U.faintText()), U.lpm(c, -1, -2, 10));
         } else {
             Model.Key fb = recommendFallback(main.id);
             card.addView(U.tv(c, "主 " + keyLabel(main) + " \u00b7 " + FmtExt.shortId(main)
@@ -376,7 +376,7 @@ public final class GovView {
                     fb == null ? U.BAD : U.OK), U.lpm(c, -1, -2, 4));
             if (fb != null) {
                 card.addView(U.tv(c, "备用 " + keyLabel(fb) + " \u00b7 延迟 " + U.fmtMs(fb.latency)
-                        + (fb.models > 0 ? " \u00b7 " + fb.models + " 模型" : ""), 11.5f, U.TEXT3),
+                        + (fb.models > 0 ? " \u00b7 " + fb.models + " 模型" : ""), 11.5f, U.faintText()),
                         U.lpm(c, -1, -2, 4));
             }
         }
@@ -391,7 +391,7 @@ public final class GovView {
         double total = App.store.totalBalance();
         card.addView(titleRow(c, "站点额度", "余额合计 " + (total <= 0 ? "\u2014" : "$" + trim(total))));
         if (l.isEmpty()) {
-            card.addView(U.tv(c, "还没有账号", 11.5f, U.TEXT3), U.lpm(c, -1, -2, 10));
+            card.addView(U.tv(c, "还没有账号", 11.5f, U.faintText()), U.lpm(c, -1, -2, 10));
             return card;
         }
         for (Model.Account a : l) {
@@ -401,7 +401,7 @@ public final class GovView {
             String bal = a.balance < 0 ? "\u2014" : "$" + trim(a.balance);
             boolean low = App.store.settings.lowBalance > 0 && a.balance >= 0
                     && a.balance < App.store.settings.lowBalance;
-            r.addView(U.bold(c, bal, 12f, a.balance < 0 ? U.TEXT3 : (low ? U.BAD : U.OK)));
+            r.addView(U.bold(c, bal, 12f, a.balance < 0 ? U.faintText() : (low ? U.BAD : U.OK)));
             card.addView(r, U.lpm(c, -1, -2, 9));
             // 额度条（有总额度才画）
             if (a.quotaLimit > 0) {
@@ -410,7 +410,7 @@ public final class GovView {
                 LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, U.dp(c, 5));
                 blp.topMargin = U.dp(c, 5);
                 card.addView(bar, blp);
-                card.addView(U.tv(c, "已用 " + trim(a.quotaUsed) + " / " + trim(a.quotaLimit), 11f, U.TEXT3),
+                card.addView(U.tv(c, "已用 " + trim(a.quotaUsed) + " / " + trim(a.quotaLimit), 11f, U.faintText()),
                         U.lpm(c, -1, -2, 3));
             }
         }
@@ -443,14 +443,14 @@ public final class GovView {
 
         LinearLayout legend = U.row(c);
         legend.setGravity(Gravity.CENTER_VERTICAL);
-        legend.addView(U.tv(c, keys.isEmpty() ? "" : keys.get(0), 10f, U.TEXT3));
+        legend.addView(U.tv(c, keys.isEmpty() ? "" : keys.get(0), 10f, U.faintText()));
         legend.addView(spacer(c), U.lp(0, -2, 1f));
-        legend.addView(U.tv(c, keys.isEmpty() ? "" : keys.get(keys.size() - 1), 10f, U.TEXT3));
+        legend.addView(U.tv(c, keys.isEmpty() ? "" : keys.get(keys.size() - 1), 10f, U.faintText()));
         card.addView(legend, U.lpm(c, -1, -2, 6));
 
         int total = 0;
         for (Integer v : d.values()) total += v;
-        card.addView(U.tv(c, "共 " + total + " 条记录 \u00b7 每次同步 / 拉取余额都会记一条", 11f, U.TEXT3),
+        card.addView(U.tv(c, "共 " + total + " 条记录 \u00b7 每次同步 / 拉取余额都会记一条", 11f, U.faintText()),
                 U.lpm(c, -1, -2, 6));
         return card;
     }
@@ -478,7 +478,7 @@ public final class GovView {
         for (int i = 0; i < FmtExt.RULE_NAMES.length; i++) {
             final int idx = i;
             boolean onRule = FmtExt.ruleOn(mask, i);
-            TextView chip = U.chip(c, FmtExt.RULE_NAMES[i], onRule ? U.PRIMARY : U.TEXT3,
+            TextView chip = U.chip(c, FmtExt.RULE_NAMES[i], onRule ? U.PRIMARY : U.faintText(),
                     onRule ? U.ACCENT2 : U.CARD2);
             chip.setClickable(true);
             chip.setOnClickListener(v -> {
@@ -502,9 +502,9 @@ public final class GovView {
         LinearLayout box = U.col(c);
         box.setPadding(U.dp(c, 12), U.dp(c, 11), U.dp(c, 12), U.dp(c, 11));
         box.setBackground(U.rr(U.CARD2, 12, c));
-        box.addView(U.tv(c, label, 11f, U.TEXT3));
+        box.addView(U.tv(c, label, 11f, U.faintText()));
         box.addView(U.bold(c, value, 16f, color), U.lpm(c, -1, -2, 4));
-        box.addView(U.tv(c, sub, 10.5f, U.TEXT3), U.lpm(c, -1, -2, 3));
+        box.addView(U.tv(c, sub, 10.5f, U.faintText()), U.lpm(c, -1, -2, 3));
         return box;
     }
 

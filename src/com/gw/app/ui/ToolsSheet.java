@@ -33,9 +33,9 @@ public final class ToolsSheet {
     public static void appearance(final Activity a, final Runnable onChanged) {
         LinearLayout box = U.group(a);
         box.addView(U.tv(a, "深色 / 浅色可以跟随系统，也可以固定下来。主题色会改变按钮、进度条和选中态。",
-                11.5f, U.TEXT3));
+                11.5f, U.faintText()));
 
-        box.addView(U.tv(a, "深浅色", 12f, U.TEXT3), U.lpm(a, -1, -2, 12));
+        box.addView(U.tv(a, "深浅色", 12f, U.faintText()), U.lpm(a, -1, -2, 12));
         final String[] modes = {"跟随系统", "深色", "浅色"};
         final TextView[] modeChips = new TextView[modes.length];
         LinearLayout modeRow = U.row(a);
@@ -57,7 +57,7 @@ public final class ToolsSheet {
         }
         box.addView(modeRow, U.lpm(a, -1, -2, 6));
 
-        box.addView(U.tv(a, "主题色", 12f, U.TEXT3), U.lpm(a, -1, -2, 14));
+        box.addView(U.tv(a, "主题色", 12f, U.faintText()), U.lpm(a, -1, -2, 14));
         final LinearLayout colorRow = U.row(a);
         final TextView[] colorNames = new TextView[U.THEME_NAMES.length];
         box.addView(colorRow, U.lpm(a, -1, -2, 6));
@@ -66,7 +66,7 @@ public final class ToolsSheet {
         preview.setPadding(U.dp(a, 12), U.dp(a, 12), U.dp(a, 12), U.dp(a, 12));
         preview.setBackground(U.rr(U.CARD2, 12, U.STROKE, a));
         preview.addView(U.bold(a, "预览：这里是卡片标题", 12.5f, U.TEXT));
-        preview.addView(U.tv(a, "正文文字 / 次要信息 / 状态色", 11f, U.TEXT3), U.lpm(a, -1, -2, 4));
+        preview.addView(U.tv(a, "正文文字 / 次要信息 / 状态色", 11f, U.faintText()), U.lpm(a, -1, -2, 4));
         LinearLayout chips = U.row(a);
         chips.setGravity(Gravity.CENTER_VERTICAL);
         chips.addView(U.chip(a, "可用", U.OK, U.OK_BG));
@@ -96,7 +96,7 @@ public final class ToolsSheet {
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(U.dp(a, 34), U.dp(a, 34));
             dlp.topMargin = U.dp(a, 4);
             cell.addView(dot, dlp);
-            colorNames[i] = U.tv(a, "", 10.5f, U.TEXT3);
+            colorNames[i] = U.tv(a, "", 10.5f, U.faintText());
             colorNames[i].setGravity(Gravity.CENTER);
             cell.addView(colorNames[i], U.lpm(a, -1, -2, 6));
             cell.setOnClickListener(v -> {
@@ -113,7 +113,7 @@ public final class ToolsSheet {
         }
         for (int j = 0; j < colorNames.length; j++)
             paintColorName(colorNames[j], j, App.store.settings.themeColor);
-        box.addView(U.tv(a, "预览", 12f, U.TEXT3), U.lpm(a, -1, -2, 14));
+        box.addView(U.tv(a, "预览", 12f, U.faintText()), U.lpm(a, -1, -2, 14));
         box.addView(preview, U.lpm(a, -1, -2, 6));
 
         M3.Sheet sh = M3.Sheet.build(a).limitHeight().title("外观").scrollBody(box);
@@ -125,7 +125,7 @@ public final class ToolsSheet {
     private static void paintColorName(TextView t, int index, int current) {
         boolean on = index == current;
         t.setText(U.THEME_NAMES[index] + (on ? " · 当前" : ""));
-        t.setTextColor(on ? U.PRIMARY : U.TEXT3);
+        t.setTextColor(on ? U.PRIMARY : U.faintText());
         t.setTypeface(on ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
     }
 
@@ -184,10 +184,10 @@ public final class ToolsSheet {
     public static void checkin(Activity a, OnCheckin cb) {
         LinearLayout box = U.group(a);
         box.addView(U.tv(a, "勾选要自动签到的账号，然后点「一键签到」。结果会写回账号卡片，"
-                + "连续天数按本机日期计算。", 11.5f, U.TEXT3));
+                + "连续天数按本机日期计算。", 11.5f, U.faintText()));
         int on = 0;
         for (Model.Account acc : App.store.accounts) if (acc.checkin) on++;
-        box.addView(U.tv(a, "启用的账号：" + on + " / " + App.store.accounts.size(), 11.5f, U.TEXT3),
+        box.addView(U.tv(a, "启用的账号：" + on + " / " + App.store.accounts.size(), 11.5f, U.faintText()),
                 U.lpm(a, -1, -2, 6));
 
         M3.Sheet sh = M3.Sheet.build(a).limitHeight().title("每日签到");
@@ -204,7 +204,7 @@ public final class ToolsSheet {
             boolean done = FmtExt.checkedToday(acc.checkinDay);
             col.addView(U.tv(a, done ? "今天已签到 · 连续 " + acc.checkinStreak + " 天"
                     : (acc.checkinStreak > 0 ? "连续 " + acc.checkinStreak + " 天 · 今天未签到" : "今天未签到"),
-                    11f, done ? U.OK : U.TEXT3), U.lpm(a, -1, -2, 2));
+                    11f, done ? U.OK : U.faintText()), U.lpm(a, -1, -2, 2));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1f);
             clp.leftMargin = U.dp(a, 10);
             r.addView(col, clp);
@@ -216,7 +216,7 @@ public final class ToolsSheet {
             rows.addView(r);
         }
         if (App.store.accounts.isEmpty()) {
-            rows.addView(U.tv(a, "还没有账号", 12, U.TEXT3));
+            rows.addView(U.tv(a, "还没有账号", 12, U.faintText()));
         }
         sh.scrollBody(rows);
         sh.actions("一键签到", () -> { sh.dismiss(); cb.runAll(); }, "关闭", sh::dismiss);
@@ -232,7 +232,7 @@ public final class ToolsSheet {
             App.saveAsync();
         }));
         box.addView(U.tv(a, "规则：主密钥检测失败时，按「可用 + 延迟最低」推荐一个备用密钥；"
-                + "密钥顺序与优先级不变，不会自动修改站点设置。", 11.5f, U.TEXT3),
+                + "密钥顺序与优先级不变，不会自动修改站点设置。", 11.5f, U.faintText()),
                 U.lpm(a, 12, 8, 12));
 
         Model.Key main = null;
@@ -243,7 +243,7 @@ public final class ToolsSheet {
         info.setPadding(U.dp(a, 12), U.dp(a, 12), U.dp(a, 12), U.dp(a, 12));
         info.setBackground(U.rr(U.CARD2, 12, a));
         if (main == null) {
-            info.addView(U.tv(a, "还没有检测可用的主密钥", 12f, U.TEXT3));
+            info.addView(U.tv(a, "还没有检测可用的主密钥", 12f, U.faintText()));
         } else {
             Model.Key fb = FmtExt.nextCandidate(new java.util.ArrayList<>(App.store.keys), main.id);
             info.addView(U.tv(a, "主密钥：" + keyLabel(main) + " · " + FmtExt.shortId(main)
@@ -252,7 +252,7 @@ public final class ToolsSheet {
                     fb == null ? U.BAD : U.OK), U.lpm(a, -1, -2, 6));
             if (fb != null) {
                 info.addView(U.tv(a, "备用：" + keyLabel(fb) + " · " + FmtExt.shortId(fb)
-                        + " · " + U.fmtMs(fb.latency), 12f, U.TEXT3), U.lpm(a, -1, -2, 6));
+                        + " · " + U.fmtMs(fb.latency), 12f, U.faintText()), U.lpm(a, -1, -2, 6));
             }
         }
         box.addView(info, U.lpm(a, -1, -2, 12));
@@ -267,7 +267,7 @@ public final class ToolsSheet {
     public static void gateway(Activity a) {
         LinearLayout box = U.group(a);
         box.addView(U.tv(a, "把下面两个地址填到客户端（Claude Code / Codex / 任意 OpenAI 兼容工具），"
-                + "网关口令当作 API Key 使用。口令只保存在本机。", 11.5f, U.TEXT3));
+                + "网关口令当作 API Key 使用。口令只保存在本机。", 11.5f, U.faintText()));
 
         final int port = App.store.settings.gatewayPort;
         final String base = "http://127.0.0.1:" + port;
@@ -292,7 +292,7 @@ public final class ToolsSheet {
             box.addView(r, U.lpm(a, -1, -2, 8));
         }
 
-        box.addView(U.tv(a, "网关口令", 12f, U.TEXT3), U.lpm(a, -1, -2, 8));
+        box.addView(U.tv(a, "网关口令", 12f, U.faintText()), U.lpm(a, -1, -2, 8));
         final EditText tok = DialogX.field(a, "留空则用内置口令", App.store.settings.gatewayToken, false);
         box.addView(tok, U.lpm(a, -1, -2, 6));
         LinearLayout act = U.row(a);
@@ -314,7 +314,7 @@ public final class ToolsSheet {
         act.addView(cp, lp2);
         box.addView(act, U.lpm(a, -1, -2, 8));
 
-        box.addView(U.tv(a, "端口", 12f, U.TEXT3), U.lpm(a, -1, -2, 8));
+        box.addView(U.tv(a, "端口", 12f, U.faintText()), U.lpm(a, -1, -2, 8));
         final TextView portV = U.bold(a, String.valueOf(App.store.settings.gatewayPort), 13f, U.PRIMARY);
         TextView portRow = U.tv(a, "", 12f, U.TEXT2);
         portRow.setText("默认 3425 · 当前 " + App.store.settings.gatewayPort + " ›");
@@ -352,7 +352,7 @@ public final class ToolsSheet {
     public static void mask(Activity a, Runnable onChanged) {
         LinearLayout box = U.group(a);
         box.addView(U.tv(a, "复制、导出的内容会先按下面规则脱敏，避免把密钥贴到聊天窗口。"
-                + "规则只在本机生效，不影响实际请求。", 11.5f, U.TEXT3));
+                + "规则只在本机生效，不影响实际请求。", 11.5f, U.faintText()));
 
         final long[] mask = {App.store.maskMask()};
         for (int i = 0; i < FmtExt.RULE_NAMES.length; i++) {
@@ -366,18 +366,18 @@ public final class ToolsSheet {
             box.addView(r, U.lpm(a, -1, -2, 8));
         }
 
-        box.addView(U.tv(a, "预览（按当前开关实时脱敏）", 12f, U.TEXT3), U.lpm(a, -1, -2, 12));
+        box.addView(U.tv(a, "预览（按当前开关实时脱敏）", 12f, U.faintText()), U.lpm(a, -1, -2, 12));
         final TextView pv = U.mono(a, App.store.maskText(SAMPLE), 11f, U.TEXT2);
         pv.setPadding(U.dp(a, 10), U.dp(a, 10), U.dp(a, 10), U.dp(a, 10));
         pv.setBackground(U.rr(U.CARD2, 10, a));
         pv.setLineSpacing(U.dp(a, 2), 1f);
         box.addView(pv, U.lpm(a, -1, -2, 6));
 
-        box.addView(U.tv(a, "自定义正则（可选，配合上面的开关一起用）", 12f, U.TEXT3),
+        box.addView(U.tv(a, "自定义正则（可选，配合上面的开关一起用）", 12f, U.faintText()),
                 U.lpm(a, -1, -2, 12));
         final EditText re = DialogX.field(a, "例如 [0-9]{6,}", App.store.settings.maskRegex, false);
         box.addView(re, U.lpm(a, -1, -2, 6));
-        box.addView(U.tv(a, "替换成", 12f, U.TEXT3), U.lpm(a, -1, -2, 10));
+        box.addView(U.tv(a, "替换成", 12f, U.faintText()), U.lpm(a, -1, -2, 10));
         final EditText rep = DialogX.field(a, "***",
                 App.store.settings.maskReplace.isEmpty() ? "***" : App.store.settings.maskReplace, false);
         box.addView(rep, U.lpm(a, -1, -2, 6));
@@ -410,7 +410,7 @@ public final class ToolsSheet {
     public static void usageLimit(Activity a, Runnable onSaved) {
         LinearLayout box = U.group(a);
         box.addView(U.tv(a, "所有账号的 Token 合计超过上限时，治理页标红提醒。填 0 关闭。",
-                11.5f, U.TEXT3));
+                11.5f, U.faintText()));
         final EditText et = DialogX.field(a, "例如 5000000（5M Token）",
                 App.store.settings.usageLimit <= 0 ? "" : String.valueOf(App.store.settings.usageLimit),
                 false);
@@ -434,7 +434,7 @@ public final class ToolsSheet {
         }
         box.addView(quick, U.lpm(a, -1, -2, 8));
         box.addView(U.tv(a, "预警水位 " + (int) (App.store.settings.usageWarn * 100) + "%（达到后变黄）",
-                11f, U.TEXT3), U.lpm(a, -1, -2, 10));
+                11f, U.faintText()), U.lpm(a, -1, -2, 10));
 
         M3.Sheet sh = M3.Sheet.build(a).title("用量上限").body(box);
         sh.actions("保存", () -> {
@@ -505,7 +505,7 @@ public final class ToolsSheet {
                 : U.rr(U.SURFACE_3, 11, t.getContext()));
         t.setText("\u25cf");
         t.setTextSize(9);
-        t.setTextColor(on ? DARK() : U.TEXT3);
+        t.setTextColor(on ? DARK() : U.faintText());
         t.setGravity((on ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL);
         t.setPadding(U.dp(t.getContext(), 5), 0, U.dp(t.getContext(), 5), 0);
     }

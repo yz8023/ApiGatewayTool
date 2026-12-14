@@ -57,7 +57,7 @@ public class Sparkline extends View {
         pGrid.setStyle(Paint.Style.STROKE);
         pGrid.setStrokeWidth(U.dp(c, 1));
         pGrid.setColor(0x1F2C333D);
-        pText.setColor(U.TEXT3);
+        pText.setColor(U.faintText());
         pText.setTextSize(U.dp(c, 9.5f));
         pDot.setStyle(Paint.Style.FILL);
         pDot.setColor(U.PRIMARY);

@@ -68,7 +68,7 @@ public class AccountKeys {
         box.addView(sc);
 
         if (keys.isEmpty()) {
-            TextView t = U.tv(act, "这个账号还没有同步到密钥，先在账号卡片点「保存并同步」", 12f, U.TEXT3);
+            TextView t = U.tv(act, "这个账号还没有同步到密钥，先在账号卡片点「保存并同步」", 12f, U.faintText());
             t.setPadding(0, U.dp(act, 14), 0, 0);
             rows.addView(t);
         }
@@ -105,7 +105,7 @@ public class AccountKeys {
     private static View cell(Activity a, String label, String value, int color, String sub) {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        TextView l = U.tv(a, label, 10.5f, U.TEXT3);
+        TextView l = U.tv(a, label, 10.5f, U.faintText());
         l.setMaxLines(1);
         l.setEllipsize(android.text.TextUtils.TruncateAt.END);
         box.addView(l);
@@ -115,7 +115,7 @@ public class AccountKeys {
         box.addView(v, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         if (sub != null) {
-            TextView s2 = U.tv(a, sub, 9.5f, U.TEXT3);
+            TextView s2 = U.tv(a, sub, 9.5f, U.faintText());
             s2.setMaxLines(1);
             s2.setEllipsize(android.text.TextUtils.TruncateAt.END);
             box.addView(s2);
@@ -157,12 +157,12 @@ public class AccountKeys {
     private static int stColor(String remote, int status) {
         if (remote != null && !remote.isEmpty()) {
             if ("active".equalsIgnoreCase(remote)) return U.OK;
-            if ("inactive".equalsIgnoreCase(remote)) return U.TEXT3;
+            if ("inactive".equalsIgnoreCase(remote)) return U.faintText();
             return U.BAD;
         }
         return status == Model.Key.ST_OK ? U.OK
                 : status == Model.Key.ST_WARN ? U.WARN
-                : status == Model.Key.ST_BAD ? U.BAD : U.TEXT3;
+                : status == Model.Key.ST_BAD ? U.BAD : U.faintText();
     }
 
     private static String money(double v) {

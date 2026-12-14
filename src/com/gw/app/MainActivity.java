@@ -378,7 +378,7 @@ public class MainActivity extends Activity {
             row.setClickable(true);
             LinearLayout mid = U.col(this);
             mid.addView(U.bold(this, SORT_NAMES[i], 12.5f, on ? U.PRIMARY : U.TEXT));
-            mid.addView(U.tv(this, hints[i], 10.5f, U.TEXT3));
+            mid.addView(U.tv(this, hints[i], 10.5f, U.faintText()));
             row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
             if (on) row.addView(U.bold(this, "\u2713", 13f, U.PRIMARY));
             row.setOnClickListener(v -> {
@@ -778,7 +778,7 @@ public class MainActivity extends Activity {
         TextView t = U.bold(this, head, 11.5f, U.PRIMARY);
         box.addView(t);
         TextView sub = U.tv(this, "本把进度 " + doneAll + "/" + totalAll
-                + (sweepCurrentModel.isEmpty() ? "" : " · 正在测 " + sweepCurrentModel), 10.5f, U.TEXT3);
+                + (sweepCurrentModel.isEmpty() ? "" : " · 正在测 " + sweepCurrentModel), 10.5f, U.faintText());
         sub.setPadding(0, U.dp(this, 3), 0, 0);
         box.addView(sub);
 
@@ -796,7 +796,7 @@ public class MainActivity extends Activity {
             int left = (int) Math.round(per * (totalAll - doneAll) / 1000.0);
             eta = " · 本把预计还要 " + Math.max(1, left) + "s";
         }
-        if (!eta.isEmpty()) box.addView(U.tv(this, eta.substring(3), 10f, U.TEXT3));
+        if (!eta.isEmpty()) box.addView(U.tv(this, eta.substring(3), 10f, U.faintText()));
         return box;
     }
 
@@ -1031,12 +1031,12 @@ public class MainActivity extends Activity {
         int withModels = 0;
         for (ModelList.Item it : all) if (!ModelList.models(it.provider.id).isEmpty()) withModels++;
         head.addView(U.tv(this, picked.size() > 0 ? "已勾选 " + picked.size() : withModels + " 个有模型",
-                10.5f, picked.size() > 0 ? U.PRIMARY : U.TEXT3));
+                10.5f, picked.size() > 0 ? U.PRIMARY : U.faintText()));
         box.addView(head);
 
         TextView hint = U.tv(this, picked.isEmpty()
                 ? "点一下「全部测速」把所有密钥的所有模型跑一遍；也可以先勾选几条再只测它们"
-                : "只会测勾选的 " + picked.size() + " 条密钥，其他不动", 10.5f, U.TEXT3);
+                : "只会测勾选的 " + picked.size() + " 条密钥，其他不动", 10.5f, U.faintText());
         hint.setPadding(0, U.dp(this, 4), 0, 0);
         box.addView(hint);
 
@@ -1049,7 +1049,7 @@ public class MainActivity extends Activity {
                 12f, U.onPrimary());
         all3.setGravity(Gravity.CENTER);
         all3.setBackground(U.rr(sweeping ? U.CARD2 : U.PRIMARY, 10, this));
-        all3.setTextColor(sweeping ? U.TEXT3 : U.onPrimary());
+        all3.setTextColor(sweeping ? U.faintText() : U.onPrimary());
         all3.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
         all3.setClickable(!sweeping);
         all3.setOnClickListener(v -> sweepModels(picked.isEmpty() ? null : new ArrayList<>(picked)));
@@ -1088,7 +1088,7 @@ public class MainActivity extends Activity {
             box.addView(sweepProgressView());
         } else {
             // 上次整轮测速的战绩：耗时 / 速度
-            TextView last = U.tv(this, lastSweepText(), 10.5f, U.TEXT3);
+            TextView last = U.tv(this, lastSweepText(), 10.5f, U.faintText());
             last.setPadding(0, U.dp(this, 7), 0, 0);
             box.addView(last);
             // 失败原因分布：一眼看出是密钥问题还是网关问题
@@ -1208,6 +1208,23 @@ public class MainActivity extends Activity {
 
     /** 测试用：当前待清理的不可用密钥数 */
     public int unusableKeyCountForTest() { return cleanKeyCount(); }
+
+    /** 测试用：打开数据体检面板 */
+    public void openHealthCheckForTest() { healthCheckSheet(); }
+
+    /** 测试用：当前残留条数 */
+    public int orphanTotalForTest() {
+        return App.store.orphanTotal();
+    }
+
+    /** 测试用：执行一次数据体检清理 */
+    public int sanitizeForTest() {
+        int n = App.store.sanitize();
+        App.saveAsync();
+        lastStructKey = null;
+        render();
+        return n;
+    }
 
     /** 测试用：打开某个站点的分组测速弹层 */
     public void openGroupProbeForTest() {
@@ -1547,14 +1564,14 @@ public class MainActivity extends Activity {
             empty.setPadding(U.dp(this, 16), U.dp(this, 26), U.dp(this, 16), U.dp(this, 26));
             empty.setGravity(Gravity.CENTER_HORIZONTAL);
             empty.addView(U.bold(this, "还没有密钥", 13f, U.TEXT2));
-            empty.addView(U.tv(this, "导入或同步密钥后，这里会把所有密钥并列列出，点开就能测模型", 11.5f, U.TEXT3),
+            empty.addView(U.tv(this, "导入或同步密钥后，这里会把所有密钥并列列出，点开就能测模型", 11.5f, U.faintText()),
                     hpad(0, 6, 0, 0));
             list.addView(empty, U.lpm(this, -1, -2, 10));
             return;
         }
         if (list2.isEmpty()) {
             list.addView(U.tv(this, "没有命中的密钥，换个关键词试试（支持备注 / 密钥片段 / 模型名）",
-                    11.5f, U.TEXT3), hpad(4, 10, 4, 10));
+                    11.5f, U.faintText()), hpad(4, 10, 4, 10));
             return;
         }
 
@@ -1584,7 +1601,7 @@ public class MainActivity extends Activity {
         for (ModelList.Item it : all) if (it.fromAccount) accN0++;
         list.addView(U.tv(this, "共 " + all.size() + " 个密钥并列（手动 "
                 + (all.size() - accN0) + " · 账号 " + accN0 + "）· 点开可拉取模型或测速",
-                10.5f, U.TEXT3), hpad(6, 0, 6, 8));
+                10.5f, U.faintText()), hpad(6, 0, 6, 8));
 
         int idx = 0;
         for (final ModelList.Item it : list2) {
@@ -1624,7 +1641,7 @@ public class MainActivity extends Activity {
         gcard.addView(U.tv(this, gn == 0
                         ? "把同名模型的多把密钥编成一组，主密钥失败时自动切到下一把"
                         : "同组主密钥失败即切换到下一把 · 客户端只填组名",
-                11f, U.TEXT3), U.lpm(this, -1, -2, 6));
+                11f, U.faintText()), U.lpm(this, -1, -2, 6));
         for (Model.RouteGroup g : App.store.groups) {
             if (!g.enabled) continue;
             LinearLayout gr = U.row(this);
@@ -1633,7 +1650,7 @@ public class MainActivity extends Activity {
             Model.Key gp = App.store.groupPrimary(g);
             int cand = App.store.groupKeys(g).size();
             gr.addView(U.tv(this, (gp == null ? "无可用" : "主 " + FmtExt.shortId(gp))
-                    + " · " + cand + " 把", 10.5f, gp == null ? U.BAD : U.TEXT3));
+                    + " · " + cand + " 把", 10.5f, gp == null ? U.BAD : U.faintText()));
             gcard.addView(gr, U.lpm(this, -1, -2, 7));
         }
         TextView gbtn = U.tv(this, gn == 0 ? "生成路由组 ›" : "管理路由组 ›", 11.5f, U.PRIMARY);
@@ -1939,7 +1956,7 @@ public class MainActivity extends Activity {
             LinearLayout q = U.row(this);
             q.setGravity(Gravity.CENTER_VERTICAL);
             q.setPadding(U.dp(this, 4), 0, U.dp(this, 4), 0);
-            q.addView(U.tv(this, problemN + " 把密钥没通过或没测过", 10.5f, U.TEXT3),
+            q.addView(U.tv(this, problemN + " 把密钥没通过或没测过", 10.5f, U.faintText()),
                     new LinearLayout.LayoutParams(0, -2, 1f));
             TextView again = U.bold(this, "只重测这些", 11f, U.PRIMARY);
             again.setPadding(U.dp(this, 8), U.dp(this, 4), 0, U.dp(this, 4));
@@ -2024,7 +2041,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(U.tv(this, "\u2315", 15f, U.TEXT3));
+        row.addView(U.tv(this, "\u2315", 15f, U.faintText()));
 
         final EditText ed = DialogX.field(this, "搜索网关 / 地址 / 备注 / 密钥片段", keyQuery, false);
         ed.setSingleLine(true);
@@ -2044,10 +2061,10 @@ public class MainActivity extends Activity {
         String cnt = totalP == 0 ? "" : (shownP == totalP ? ("共 " + totalP)
                 : (shownP + "/" + totalP));
         final TextView count = U.tv(this, cnt, 10.5f,
-                shownP == totalP ? U.TEXT3 : U.PRIMARY);
+                shownP == totalP ? U.faintText() : U.PRIMARY);
         count.setPadding(0, 0, U.dp(this, 4), 0);
         row.addView(count);
-        final TextView clear = U.tv(this, "\u2715", 13f, U.TEXT3);
+        final TextView clear = U.tv(this, "\u2715", 13f, U.faintText());
         clear.setPadding(U.dp(this, 8), U.dp(this, 2), U.dp(this, 4), U.dp(this, 2));
         clear.setVisibility(keyQuery.isEmpty() ? View.GONE : View.VISIBLE);
         clear.setOnClickListener(v -> {
@@ -2136,11 +2153,11 @@ public class MainActivity extends Activity {
         head.addView(U.bold(this, keyPickMode ? "批量操作" : "批量选择", 12.5f, U.TEXT),
                 new LinearLayout.LayoutParams(0, -2, 1f));
         head.addView(U.tv(this, keyPick.isEmpty() ? "未选" : "已选 " + keyPick.size(),
-                10.5f, keyPick.isEmpty() ? U.TEXT3 : U.PRIMARY));
+                10.5f, keyPick.isEmpty() ? U.faintText() : U.PRIMARY));
         box.addView(head);
         if (keyPickMode) {
             box.addView(U.tv(this, "点每条密钥左侧的方框勾选；下面四个按钮直接作用在勾选的密钥上",
-                    10.5f, U.TEXT3), hpad(0, 4, 0, 0));
+                    10.5f, U.faintText()), hpad(0, 4, 0, 0));
         }
 
         LinearLayout row = new LinearLayout(this);
@@ -2189,7 +2206,7 @@ public class MainActivity extends Activity {
             lp.leftMargin = U.dp(this, 8);
             row.addView(all, lp);
             TextView clean = U.tv(this, cleanKeyCount() == 0 ? "无不可用" : "清理 " + cleanKeyCount() + " 把",
-                    11.5f, cleanKeyCount() == 0 ? U.TEXT3 : U.BAD);
+                    11.5f, cleanKeyCount() == 0 ? U.faintText() : U.BAD);
             clean.setSingleLine(true);
             clean.setGravity(Gravity.CENTER);
             clean.setBackground(U.rr(U.CARD2, 10, this));
@@ -2247,7 +2264,7 @@ public class MainActivity extends Activity {
             if (!isManualProvider(p)) continue;
             List<Model.Key> ks = App.store.keysOf(p.id);
             if (ks.isEmpty()) continue;
-            TextView h = U.tv(this, p.name + " · " + ks.size() + " 个", 10.5f, U.TEXT3);
+            TextView h = U.tv(this, p.name + " · " + ks.size() + " 个", 10.5f, U.faintText());
             h.setLetterSpacing(0.05f);
             h.setPadding(U.dp(this, 6), U.dp(this, 10), U.dp(this, 6), U.dp(this, 4));
             list.addView(h);
@@ -2268,7 +2285,7 @@ public class MainActivity extends Activity {
                 });
 
                 TextView box = U.tv(this, picked ? "\u2713" : "", 12f,
-                        picked ? U.onPrimary() : U.TEXT3);
+                        picked ? U.onPrimary() : U.faintText());
                 box.setGravity(Gravity.CENTER);
                 box.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                 box.setBackground(U.rr(picked ? U.PRIMARY : U.CARD2, 7,
@@ -2286,7 +2303,7 @@ public class MainActivity extends Activity {
                 name.setEllipsize(TextUtils.TruncateAt.END);
                 mid.addView(name);
                 mid.addView(U.tv(this, k.shortValue() + (k.enabled ? "" : " · 已停用"), 10f,
-                        k.enabled ? U.TEXT3 : U.WARN));
+                        k.enabled ? U.faintText() : U.WARN));
                 row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
 
                 row.addView(U.tv(this, U.statusText(k.status), 10f, U.statusColor(k.status)));
@@ -2294,7 +2311,7 @@ public class MainActivity extends Activity {
             }
         }
         if (total == 0) {
-            list.addView(U.tv(this, "还没有手动导入的密钥，点右下「导入」加一批", 11.5f, U.TEXT3),
+            list.addView(U.tv(this, "还没有手动导入的密钥，点右下「导入」加一批", 11.5f, U.faintText()),
                     U.lpm(this, -1, -2, 12));
         }
     }
@@ -2622,10 +2639,10 @@ public class MainActivity extends Activity {
         th.addView(U.bold(this, "导出前先测一遍", 13.5f, U.TEXT), U.lp(0, -2, 1f));
         int[] c0 = App.store.counts();
         th.addView(U.chip(this, c0[1] + " 可用 / " + App.store.keys.size(),
-                c0[1] > 0 ? U.OK : U.TEXT3, c0[1] > 0 ? U.OK_BG : U.CARD2));
+                c0[1] > 0 ? U.OK : U.faintText(), c0[1] > 0 ? U.OK_BG : U.CARD2));
         testCard.addView(th);
         testCard.addView(U.tv(this, "把所有密钥并行测一遍（只探活，不消耗额度），测完可用状态的密钥才会被导出。",
-                11f, U.TEXT3), U.lpm(this, -1, -2, 6));
+                11f, U.faintText()), U.lpm(this, -1, -2, 6));
 
         LinearLayout trow = U.row(this);
         trow.setWeightSum(2f);
@@ -2660,11 +2677,11 @@ public class MainActivity extends Activity {
         card.setPadding(U.dp(this, 16), U.dp(this, 14), U.dp(this, 16), U.dp(this, 8));
 
         card.addView(U.bold(this, "导出模板", 13, U.TEXT));
-        card.addView(U.tv(this, "选一个模板 → 复制 → 粘到对应客户端里就能用", 11f, U.TEXT3),
+        card.addView(U.tv(this, "选一个模板 → 复制 → 粘到对应客户端里就能用", 11f, U.faintText()),
                 U.lpm(this, -1, -2, 4));
         final LinkedHashSet<String> selected = new LinkedHashSet<>();
         if (App.store.providers.isEmpty()) {
-            card.addView(U.tv(this, "还没有网关，先在「密钥」页导入", 12, U.TEXT3),
+            card.addView(U.tv(this, "还没有网关，先在「密钥」页导入", 12, U.faintText()),
                     U.lpm(this, -1, -2, 8));
         }
         if (!App.store.providers.isEmpty()) card.addView(prefRow("只导出「可用」的密钥", App.store.settings.exportOnlyOk,
@@ -2690,13 +2707,13 @@ public class MainActivity extends Activity {
         sh2.setGravity(Gravity.CENTER_VERTICAL);
         sh2.addView(U.bold(this, "导出范围", 13, U.TEXT), U.lp(0, -2, 1f));
         sh2.addView(U.chip(this, exportPick.isEmpty() ? "全部（按上面勾选）" : "指定 " + exportPick.size() + " 把",
-                exportPick.isEmpty() ? U.TEXT3 : U.PRIMARY,
+                exportPick.isEmpty() ? U.faintText() : U.PRIMARY,
                 exportPick.isEmpty() ? U.CARD2 : U.ACCENT2));
         scope.addView(sh2);
         scope.addView(U.tv(this, exportPick.isEmpty()
                         ? "现在会导出上面勾选网关里的密钥；想只导特定几把，点下面指定。"
                         : "只导出你指定的 " + exportPick.size() + " 把密钥，其余忽略。",
-                11f, U.TEXT3), U.lpm(this, -1, -2, 5));
+                11f, U.faintText()), U.lpm(this, -1, -2, 5));
         LinearLayout srow = U.row(this);
         srow.setWeightSum(2f);
         TextView pickBtn = U.bold(this, "指定要导出的密钥", 12f, U.PRIMARY);
@@ -2706,7 +2723,7 @@ public class MainActivity extends Activity {
         pickBtn.setClickable(true);
         pickBtn.setOnClickListener(v -> exportScopeSheet());
         srow.addView(pickBtn, new LinearLayout.LayoutParams(0, -2, 1.3f));
-        TextView reset = U.tv(this, "恢复为全部", 12f, U.TEXT3);
+        TextView reset = U.tv(this, "恢复为全部", 12f, U.faintText());
         reset.setGravity(Gravity.CENTER);
         reset.setBackground(U.rr(U.CARD2, 10, this));
         reset.setPadding(0, U.dp(this, 10), 0, U.dp(this, 10));
@@ -2731,7 +2748,7 @@ public class MainActivity extends Activity {
         scope.addView(U.tv(this, App.store.settings.exportSortBySpeed
                         ? "导出结果会按「可用 → 受限 → 未测 → 失效」再按延迟排序"
                         : "按导入顺序导出；打开后可用且延迟低的排在前面",
-                10f, U.TEXT3), U.lpm(this, -1, -2, 2));
+                10f, U.faintText()), U.lpm(this, -1, -2, 2));
         list.addView(scope, U.lpm(this, -1, -2, 8));
 
         int willExport = previewExportCount(selected);
@@ -2775,7 +2792,7 @@ public class MainActivity extends Activity {
         list.addView(bar, U.lpm(this, -1, -2, 20));
 
         list.addView(U.tv(this, "「整份备份 / 恢复」= 网关、密钥、账号、模型缓存、外观一起打包；"
-                + "只想要密钥清单就用上面的格式。", 11.5f, U.TEXT3), hpad(2, 12, 2, 0));
+                + "只想要密钥清单就用上面的格式。", 11.5f, U.faintText()), hpad(2, 12, 2, 0));
     }
 
     /** 按当前范围（网关勾选 + 可用筛选 + 指定密钥）算一下会导出几把 */
@@ -2810,7 +2827,7 @@ public class MainActivity extends Activity {
         allOk.setPadding(0, U.dp(this, 8), 0, U.dp(this, 8));
         allOk.setClickable(true);
         ops.addView(allOk, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView clear = U.tv(this, "清空", 11.5f, U.TEXT3);
+        TextView clear = U.tv(this, "清空", 11.5f, U.faintText());
         clear.setGravity(Gravity.CENTER);
         clear.setBackground(U.rr(U.CARD2, 9, this));
         clear.setPadding(0, U.dp(this, 8), 0, U.dp(this, 8));
@@ -2825,7 +2842,7 @@ public class MainActivity extends Activity {
         for (Model.Provider p : App.store.providers) {
             List<Model.Key> ks = App.store.keysOf(p.id);
             if (ks.isEmpty()) continue;
-            body.addView(U.tv(this, p.name, 10.5f, U.TEXT3), U.lpm(this, -1, -2, 10));
+            body.addView(U.tv(this, p.name, 10.5f, U.faintText()), U.lpm(this, -1, -2, 10));
             for (final Model.Key k : ks) {
                 allKeys.add(k);
                 final boolean on0 = exportPick.contains(k.id);
@@ -2834,7 +2851,7 @@ public class MainActivity extends Activity {
                 row.setPadding(0, U.dp(this, 7), 0, U.dp(this, 7));
                 row.setClickable(true);
                 final TextView box = U.tv(this, on0 ? "\u2713" : "", 12f,
-                        on0 ? U.onPrimary() : U.TEXT3);
+                        on0 ? U.onPrimary() : U.faintText());
                 box.setGravity(Gravity.CENTER);
                 box.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                 box.setBackground(U.rr(on0 ? U.PRIMARY : U.CARD2, 7,
@@ -2847,21 +2864,21 @@ public class MainActivity extends Activity {
                 LinearLayout mid = U.col(this);
                 mid.addView(U.tv(this, k.note != null && !k.note.isEmpty() ? k.note : k.shortValue(),
                         12f, U.TEXT));
-                mid.addView(U.tv(this, p.name + " · " + k.shortValue(), 10f, U.TEXT3));
+                mid.addView(U.tv(this, p.name + " · " + k.shortValue(), 10f, U.faintText()));
                 row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
                 row.addView(U.tv(this, U.statusText(k.status), 10f, U.statusColor(k.status)));
                 row.setOnClickListener(v -> {
                     boolean now = !exportPick.contains(k.id);
                     if (now) exportPick.add(k.id); else exportPick.remove(k.id);
                     box.setText(now ? "\u2713" : "");
-                    box.setTextColor(now ? U.onPrimary() : U.TEXT3);
+                    box.setTextColor(now ? U.onPrimary() : U.faintText());
                     box.setBackground(U.rr(now ? U.PRIMARY : U.CARD2, 7,
                             now ? U.PRIMARY : U.STROKE, MainActivity.this));
                 });
                 body.addView(row);
             }
         }
-        if (allKeys.isEmpty()) body.addView(U.tv(this, "还没有密钥", 11.5f, U.TEXT3));
+        if (allKeys.isEmpty()) body.addView(U.tv(this, "还没有密钥", 11.5f, U.faintText()));
 
         allOk.setOnClickListener(v -> {
             exportPick.clear();
@@ -2879,7 +2896,7 @@ public class MainActivity extends Activity {
             exportPick.clear();
             for (TextView b : boxes) {
                 b.setText("");
-                b.setTextColor(U.TEXT3);
+                b.setTextColor(U.faintText());
                 b.setBackground(U.rr(U.CARD2, 7, U.STROKE, this));
             }
         });
@@ -2961,7 +2978,7 @@ public class MainActivity extends Activity {
             App.saveAsync();
             tvSummary.setText("并发 " + v + " · 超时 " + App.store.settings.timeoutSec + "s");
         }));
-        g1.addView(U.tv(this, "越大越快；网络不稳建议 6~10，稳定可拉到 24~32", 11.5f, U.TEXT3),
+        g1.addView(U.tv(this, "越大越快；网络不稳建议 6~10，稳定可拉到 24~32", 11.5f, U.faintText()),
                 hpad(14, 0, 14, 14));
         list.addView(g1, U.lpm(this, -1, -2, 8));
 
@@ -3017,6 +3034,9 @@ public class MainActivity extends Activity {
         g3.addView(divider());
         g3.addView(actionRow("从文件导入", R.drawable.ic_upload, false, this::openFilePicker));
         g3.addView(divider());
+        g3.addView(actionRow("数据体检（清理孤儿数据）", R.drawable.ic_sort, false,
+                this::healthCheckSheet));
+        g3.addView(divider());
         g3.addView(actionRow("清空全部数据", R.drawable.ic_delete, true,
                 () -> M3.danger(this, "清空全部数据", "将删除所有网关、密钥和模型缓存，此操作无法撤销。",
                         "全部清空", () -> {
@@ -3044,7 +3064,7 @@ public class MainActivity extends Activity {
         g4.addView(actionRow("版本 " + BuildConfig.VERSION_NAME + " · 检查更新", R.drawable.ic_open, false,
                 () -> U.copy(this, "https://github.com/yz8023/ApiGatewayTool/releases/latest", "已复制下载地址")));
         list.addView(g4, U.lpm(this, -1, -2, 8));
-        list.addView(U.tv(this, "所有密钥只保存在本机，不会上传到任何服务器。", 11.5f, U.TEXT3),
+        list.addView(U.tv(this, "所有密钥只保存在本机，不会上传到任何服务器。", 11.5f, U.faintText()),
                 hpad(6, 18, 6, 0));
     }
 
@@ -3096,7 +3116,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, -2, 1f);
             mlp.leftMargin = U.dp(this, 10);
             mid.addView(U.bold(this, st[1], 12f, U.TEXT));
-            mid.addView(U.tv(this, st[2], 10.5f, U.TEXT3));
+            mid.addView(U.tv(this, st[2], 10.5f, U.faintText()));
             row.addView(mid, mlp);
             TextView go = U.tv(this, st[3] + " ›", 11f, U.PRIMARY);
             go.setClickable(true);
@@ -3212,7 +3232,7 @@ public class MainActivity extends Activity {
         LinearLayout box = U.group(this);
         if (App.store.groups.isEmpty()) {
             box.addView(U.tv(this, "按网关把可用密钥编成一组：组名就是客户端要填的模型名，"
-                    + "主密钥失败时自动切到下一把。", 11.5f, U.TEXT3));
+                    + "主密钥失败时自动切到下一把。", 11.5f, U.faintText()));
         }
         for (final Model.RouteGroup g : App.store.groups) {
             LinearLayout c = U.col(this);
@@ -3222,7 +3242,7 @@ public class MainActivity extends Activity {
             h.setGravity(Gravity.CENTER_VERTICAL);
             h.addView(U.mono(this, g.name, 12.5f, U.TEXT), U.lp(0, -2, 1f));
             h.addView(U.chip(this, g.enabled ? "启用" : "停用",
-                    g.enabled ? U.OK : U.TEXT3, g.enabled ? U.OK_BG : U.CARD2));
+                    g.enabled ? U.OK : U.faintText(), g.enabled ? U.OK_BG : U.CARD2));
             c.addView(h);
 
             List<Model.Key> ks = App.store.groupKeys(g);
@@ -3237,10 +3257,10 @@ public class MainActivity extends Activity {
                 alt.append(i + 1).append(". ").append(FmtExt.shortId(ks.get(i)));
             }
             if (alt.length() > 0) {
-                c.addView(U.tv(this, "备用顺序：" + alt, 10.5f, U.TEXT3), U.lpm(this, -1, -2, 4));
+                c.addView(U.tv(this, "备用顺序：" + alt, 10.5f, U.faintText()), U.lpm(this, -1, -2, 4));
             }
             if (!g.lastNote.isEmpty()) {
-                c.addView(U.tv(this, g.lastNote, 10.5f, U.TEXT3), U.lpm(this, -1, -2, 4));
+                c.addView(U.tv(this, g.lastNote, 10.5f, U.faintText()), U.lpm(this, -1, -2, 4));
             }
 
             LinearLayout ops = U.row(this);
@@ -3411,7 +3431,7 @@ public class MainActivity extends Activity {
             intro.addView(U.bold(this, "登录站点，自动抓取密钥", 13.5f, U.TEXT));
             intro.addView(U.tv(this, "填一次账号密码，App 会登录站点拉取该账号下的全部密钥（含备注、分组、启用状态），"
                     + "以后点「同步」就能拿到最新列表，不用再手动复制粘贴。同一站点可以挂多个账号，互不覆盖。",
-                    11.5f, U.TEXT3), hpad(0, 6, 0, 0));
+                    11.5f, U.faintText()), hpad(0, 6, 0, 0));
             list.addView(intro, U.lpm(this, -1, -2, 4));
         }
 
@@ -3421,14 +3441,14 @@ public class MainActivity extends Activity {
             empty.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
             ImageView ic = new ImageView(this);
             ic.setImageResource(R.drawable.ic_sync);
-            ic.setImageTintList(android.content.res.ColorStateList.valueOf(U.TEXT3));
+            ic.setImageTintList(android.content.res.ColorStateList.valueOf(U.faintText()));
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(U.dp(this, 34), U.dp(this, 34));
             ilp.bottomMargin = U.dp(this, 10);
             empty.addView(ic, ilp);
             TextView t = U.tv(this, "还没有站点账号", 13, U.TEXT2);
             t.setGravity(android.view.Gravity.CENTER);
             empty.addView(t);
-            TextView t2 = U.tv(this, "每个账号一行独立配置，可以同时挂多个账号", 11.5f, U.TEXT3);
+            TextView t2 = U.tv(this, "每个账号一行独立配置，可以同时挂多个账号", 11.5f, U.faintText());
             t2.setGravity(android.view.Gravity.CENTER);
             empty.addView(t2, hpad(0, 6, 0, 0));
             empty.addView(button("添加账号", R.drawable.ic_add, v -> addAccountInline()), hpad(0, 14, 0, 0));
@@ -3467,7 +3487,7 @@ public class MainActivity extends Activity {
         tips.setPadding(U.dp(this, 16), U.dp(this, 13), U.dp(this, 16), U.dp(this, 13));
         tips.addView(U.tv(this, "· 密码只保存在本机（和密钥同一个文件），用于令牌过期后自动重新登录\n"
                 + "· 站点上删除的密钥，下次同步会从本机一并移除；手动导入的密钥不受影响\n"
-                + "· 同步只读取，不会修改站点上的任何设置", 11.5f, U.TEXT3));
+                + "· 同步只读取，不会修改站点上的任何设置", 11.5f, U.faintText()));
         list.addView(tips, hpad(0, 14, 0, 0));
     }
 
@@ -3535,7 +3555,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView sub = U.tv(this, withBal == 0 ? "还没有余额数据"
                 : (all.size() >= 2 ? "最近 " + App.ts(all.get(all.size() - 1).at) + " 记录" : "累计 " + withBal + " 个账号"),
-                9.5f, U.TEXT3);
+                9.5f, U.faintText());
         sub.setMaxLines(1);
         sub.setEllipsize(TextUtils.TruncateAt.END);
         sub.setGravity(Gravity.END);
@@ -3566,7 +3586,7 @@ public class MainActivity extends Activity {
         clp.topMargin = U.dp(this, 10);
         box.addView(chart, clp);
         // 图例：绿色 ↑ 是余额增加，红色 ↓ 是消耗；阈值说明写清楚，避免误读成告警
-        box.addView(U.tv(this, "图上标注＝相邻两次同步的余额变化（超过 $0.5 才标）", 10f, U.TEXT3),
+        box.addView(U.tv(this, "图上标注＝相邻两次同步的余额变化（超过 $0.5 才标）", 10f, U.faintText()),
                 U.lpm(this, -1, -2, 6));
         return box;
     }
@@ -3709,7 +3729,7 @@ public class MainActivity extends Activity {
         }
         if (fail > 0) {
             body.addView(U.tv(this, "失败的账号多半是登录态过期：展开账号 → 「设置」页签 → 保存并同步，重新登录即可。",
-                    10.5f, U.TEXT3), U.lpm(this, -1, -2, 8));
+                    10.5f, U.faintText()), U.lpm(this, -1, -2, 8));
         }
         M3.Sheet sh = M3.Sheet.build(this).title(fail == 0 ? "全部拉取成功" : "拉取结果")
                 .subtitle(fail == 0 ? "数据已更新" : (fail + " 个账号没成功"))
@@ -3768,7 +3788,7 @@ public class MainActivity extends Activity {
         }
         TextView sum = U.tv(this, accs.size() + " 账号 · " + keys + " 密钥"
                 + (tokens > 0 ? " · " + Metrics.tok(tokens) : "")
-                + (cost > 0 ? " · " + Metrics.money(cost) : ""), 10.5f, U.TEXT3);
+                + (cost > 0 ? " · " + Metrics.money(cost) : ""), 10.5f, U.faintText());
         sum.setMaxLines(1);
         sum.setEllipsize(TextUtils.TruncateAt.END);
         head.addView(sum, new LinearLayout.LayoutParams(
@@ -3789,7 +3809,7 @@ public class MainActivity extends Activity {
             }
             sb2.append(ok).append("/").append(accs.size()).append(" 在线");
             if (bal > 0) sb2.append(" · 余额 ").append(money(bal));
-            TextView sm = U.tv(this, sb2.toString(), 10f, U.TEXT3);
+            TextView sm = U.tv(this, sb2.toString(), 10f, U.faintText());
             sm.setPadding(0, U.dp(this, 5), 0, 0);
             box.addView(sm);
         }
@@ -3820,9 +3840,9 @@ public class MainActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout money = new LinearLayout(this);
         money.setOrientation(LinearLayout.VERTICAL);
-        money.addView(U.tv(this, "余额合计", 10.5f, U.TEXT3));
+        money.addView(U.tv(this, "余额合计", 10.5f, U.faintText()));
         money.addView(U.bold(this, withBal == 0 ? "—" : money(bal), 22f,
-                withBal == 0 ? U.TEXT3 : U.OK), hpad(0, 2, 0, 0));
+                withBal == 0 ? U.faintText() : U.OK), hpad(0, 2, 0, 0));
         top.addView(money, new LinearLayout.LayoutParams(0, -2, 1f));
 
         LinearLayout pills = new LinearLayout(this);
@@ -3841,7 +3861,7 @@ public class MainActivity extends Activity {
             if (a.lastError != null && !a.lastError.isEmpty()) { bad = a.lastError; break; }
         }
         String line;
-        int color = U.TEXT3;
+        int color = U.faintText();
         if (!bad.isEmpty()) {
             line = "有账号同步失败：" + (bad.length() > 26 ? bad.substring(0, 26) + "…" : bad);
             color = U.BAD;
@@ -3890,7 +3910,7 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(U.rr(U.CARD2, 10, this));
         box.setPadding(U.dp(this, 11), U.dp(this, 9), U.dp(this, 11), U.dp(this, 9));
-        TextView l = U.tv(this, label, 10f, U.TEXT3);
+        TextView l = U.tv(this, label, 10f, U.faintText());
         l.setMaxLines(1);
         box.addView(l);
         TextView v = U.bold(this, value, 14f, color);
@@ -3898,7 +3918,7 @@ public class MainActivity extends Activity {
         v.setEllipsize(TextUtils.TruncateAt.END);
         box.addView(v, hpad(0, 2, 0, 0));
         if (sub != null && !sub.isEmpty()) {
-            TextView s2 = U.tv(this, sub, 9.5f, U.TEXT3);
+            TextView s2 = U.tv(this, sub, 9.5f, U.faintText());
             s2.setMaxLines(1);
             s2.setEllipsize(TextUtils.TruncateAt.END);
             box.addView(s2, hpad(0, 2, 0, 0));
@@ -4016,7 +4036,7 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         if (keys.isEmpty()) {
-            box.addView(U.tv(this, "还没有同步到密钥，点「保存并同步」后自动出现", 11f, U.TEXT3));
+            box.addView(U.tv(this, "还没有同步到密钥，点「保存并同步」后自动出现", 11f, U.faintText()));
             return box;
         }
         // 分组：先按分组名聚，未分组的放「未分组」
@@ -4036,7 +4056,7 @@ public class MainActivity extends Activity {
             gname.setTypeface(Typeface.DEFAULT_BOLD);
             gh.addView(gname, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            gh.addView(U.tv(this, e.getValue().size() + " 个", 10f, U.TEXT3));
+            gh.addView(U.tv(this, e.getValue().size() + " 个", 10f, U.faintText()));
             gh.setPadding(0, U.dp(this, 8), 0, U.dp(this, 4));
             box.addView(gh);
             for (int i = 0; i < e.getValue().size(); i++) {
@@ -4138,7 +4158,7 @@ public class MainActivity extends Activity {
         // 副行：邮箱 · 站点（有备注时两个都要能看见）
         String sub = (a.email == null ? "" : a.email);
         if (a.note != null && !a.note.isEmpty()) sub = sub + " · " + a.origin().replaceFirst("^https?://", "");
-        TextView who = U.tv(this, sub, 11.5f, U.TEXT3);
+        TextView who = U.tv(this, sub, 11.5f, U.faintText());
         who.setMaxLines(1);
         who.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titles.addView(who, hpad(0, 2, 0, 0));
@@ -4151,7 +4171,7 @@ public class MainActivity extends Activity {
 
         if (!open) {
             TextView bal = U.bold(this, a.balance >= 0 ? money(a.balance) : "—", 13f,
-                    a.balance < 0 ? U.TEXT3 : (isLowBalance(a) ? U.BAD : U.OK));
+                    a.balance < 0 ? U.faintText() : (isLowBalance(a) ? U.BAD : U.OK));
             bal.setMaxLines(1);
             bal.setGravity(Gravity.END);
             side.addView(bal);
@@ -4170,23 +4190,23 @@ public class MainActivity extends Activity {
             View dot = new View(this);
             android.graphics.drawable.GradientDrawable dg = new android.graphics.drawable.GradientDrawable();
             dg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-            dg.setColor(in ? U.OK : (a.stayLoggedIn ? U.WARN : U.TEXT3));
+            dg.setColor(in ? U.OK : (a.stayLoggedIn ? U.WARN : U.faintText()));
             dot.setBackground(dg);
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(U.dp(this, 6), U.dp(this, 6));
             dlp.rightMargin = U.dp(this, 4);
             stateRow.addView(dot, dlp);
             stateRow.addView(U.tv(this, in ? (a.stayLoggedIn ? "常驻在线" : "已登录") : (a.stayLoggedIn ? "掉线" : "未登录"),
-                    10f, in ? U.OK : (a.stayLoggedIn ? U.WARN : U.TEXT3)));
+                    10f, in ? U.OK : (a.stayLoggedIn ? U.WARN : U.faintText())));
             side.addView(stateRow, hpad(0, 2, 0, 0));
             if (kTotal > 0) {
-                TextView kline = U.tv(this, kOk + "/" + kTotal + " 密钥可用", 10f, U.TEXT3);
+                TextView kline = U.tv(this, kOk + "/" + kTotal + " 密钥可用", 10f, U.faintText());
                 kline.setMaxLines(1);
                 kline.setGravity(Gravity.END);
                 side.addView(kline, hpad(0, 2, 0, 0));
             }
         } else {
             TextView badge = U.tv(this, in ? (a.stayLoggedIn ? "常驻在线" : "已登录") : "未登录",
-                    11.5f, in ? U.OK : U.TEXT3);
+                    11.5f, in ? U.OK : U.faintText());
             badge.setMaxLines(1);
             badge.setGravity(Gravity.END);
             side.addView(badge);
@@ -4221,7 +4241,7 @@ public class MainActivity extends Activity {
             }
             if (sb.length() > 0) {
                 TextView sum = U.tv(this, sb.toString(), 10.5f,
-                        (a.lastError != null && !a.lastError.isEmpty()) ? U.BAD : U.TEXT3);
+                        (a.lastError != null && !a.lastError.isEmpty()) ? U.BAD : U.faintText());
                 sum.setMaxLines(1);
                 sum.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 sum.setPadding(0, U.dp(this, 8), 0, 0);
@@ -4230,7 +4250,7 @@ public class MainActivity extends Activity {
                 card.addView(sum);
             }
             // 用量摘要：收起时也能看见总 Token / 消费
-            TextView stat = U.tv(this, statLine(a), 10.5f, a.statOk ? U.TEXT2 : U.TEXT3);
+            TextView stat = U.tv(this, statLine(a), 10.5f, a.statOk ? U.TEXT2 : U.faintText());
             stat.setMaxLines(2);
             stat.setEllipsize(android.text.TextUtils.TruncateAt.END);
             stat.setPadding(0, U.dp(this, 4), 0, 0);
@@ -4274,7 +4294,7 @@ public class MainActivity extends Activity {
         body.addView(U.bold(this, it.key.note == null || it.key.note.isEmpty()
                 ? it.key.shortValue() : it.key.note, 13f, U.TEXT));
         body.addView(U.tv(this, it.provider.name + " · " + ModelList.models(it.provider.id).size()
-                + " 个模型 · " + U.statusText(it.key.status), 10.5f, U.TEXT3),
+                + " 个模型 · " + U.statusText(it.key.status), 10.5f, U.faintText()),
                 U.lpm(this, -1, -2, 4));
 
         LinearLayout r1 = U.row(this);
@@ -4321,7 +4341,7 @@ public class MainActivity extends Activity {
         body.setPadding(U.dp(this, 16), U.dp(this, 4), U.dp(this, 16), U.dp(this, 8));
         body.addView(U.bold(this, a.note == null || a.note.isEmpty() ? a.email : a.note, 13f, U.TEXT));
         body.addView(U.tv(this, a.email + " · " + a.origin().replaceFirst("^https?://", "")
-                + (a.balance >= 0 ? " · 余额 " + money(a.balance) : ""), 10.5f, U.TEXT3),
+                + (a.balance >= 0 ? " · 余额 " + money(a.balance) : ""), 10.5f, U.faintText()),
                 U.lpm(this, -1, -2, 4));
 
         LinearLayout r1 = U.row(this);
@@ -4401,7 +4421,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             boolean on = a.tab == i;
-            TextView t = U.bold(this, names[i], 11.5f, on ? U.TEXT : U.TEXT3);
+            TextView t = U.bold(this, names[i], 11.5f, on ? U.TEXT : U.faintText());
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, U.dp(this, 7), 0, U.dp(this, 7));
             if (on) t.setBackground(U.rr(U.CARD, 8, this));
@@ -4457,7 +4477,7 @@ public class MainActivity extends Activity {
 
         View[] cells = new View[]{
                 statBox2("余额", a.balance >= 0 ? money(a.balance) : "—",
-                        a.balance >= 0 ? (isLowBalance(a) ? U.BAD : U.OK) : U.TEXT3,
+                        a.balance >= 0 ? (isLowBalance(a) ? U.BAD : U.OK) : U.faintText(),
                         balanceSub(a)),
                 statBox2("可用密钥", kOk + " / " + kTotal, kOk > 0 ? U.OK : U.BAD,
                         a.syncedAt > 0 ? "同步于 " + App.ts(a.syncedAt) : "还没同步过"),
@@ -4483,7 +4503,7 @@ public class MainActivity extends Activity {
         String how = a.stayLoggedIn
                 ? "常驻在线 · 令牌到期自动续，不会掉登录"
                 : "按需登录 · 令牌过期后需要手动同步";
-        TextView h = U.tv(this, how + (a.autoSync ? " · 打开 App 自动拉取" : ""), 10f, U.TEXT3);
+        TextView h = U.tv(this, how + (a.autoSync ? " · 打开 App 自动拉取" : ""), 10f, U.faintText());
         h.setPadding(0, U.dp(this, 10), 0, 0);
         box.addView(h);
         return box;
@@ -4499,7 +4519,7 @@ public class MainActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(U.tv(this, ownKeys.size() + " 个密钥 · 只属于这个账号", 10.5f, U.TEXT3),
+        head.addView(U.tv(this, ownKeys.size() + " 个密钥 · 只属于这个账号", 10.5f, U.faintText()),
                 new LinearLayout.LayoutParams(0, -2, 1f));
         TextView all = U.tv(this, "全部密钥 ›", 10.5f, U.PRIMARY);
         all.setClickable(true);
@@ -4543,14 +4563,14 @@ public class MainActivity extends Activity {
 
         List<Model.BalancePoint> hist = App.store.historyOf(a.id);
         if (hist.size() >= 2) {
-            box.addView(U.tv(this, "本账号余额走势（" + hist.size() + " 次记录）", 10f, U.TEXT3));
+            box.addView(U.tv(this, "本账号余额走势（" + hist.size() + " 次记录）", 10f, U.faintText()));
             com.gw.app.ui.Sparkline sp = com.gw.app.ui.Sparkline.of(this, hist, 64)
                     .markChanges(0.5);
             LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(-1, U.dp(this, 64));
             splp.topMargin = U.dp(this, 2);
             box.addView(sp, splp);
         } else {
-            box.addView(U.tv(this, "多同步几次就会有余额走势", 10f, U.TEXT3));
+            box.addView(U.tv(this, "多同步几次就会有余额走势", 10f, U.faintText()));
         }
 
         TextView statScript = U.tv(this, "站点统计脚本 ›", 10.5f, U.PRIMARY);
@@ -4610,7 +4630,7 @@ public class MainActivity extends Activity {
         pwWrap.addView(edPass, new LinearLayout.LayoutParams(0, -2, 1f));
         final ImageView eye = new ImageView(this);
         eye.setImageResource(R.drawable.ic_visibility_off);
-        eye.setImageTintList(android.content.res.ColorStateList.valueOf(U.TEXT3));
+        eye.setImageTintList(android.content.res.ColorStateList.valueOf(U.faintText()));
         eye.setPadding(U.dp(this, 9), U.dp(this, 9), U.dp(this, 9), U.dp(this, 9));
         eye.setClickable(true);
         eye.setContentDescription("显示密码");
@@ -4628,7 +4648,7 @@ public class MainActivity extends Activity {
         elp.leftMargin = U.dp(this, 2);
         pwWrap.addView(eye, elp);
         box.addView(pair);
-        box.addView(U.tv(this, "只保存在本机 · 不会上传", 10f, U.TEXT3), hpad(0, 6, 0, 0));
+        box.addView(U.tv(this, "只保存在本机 · 不会上传", 10f, U.faintText()), hpad(0, 6, 0, 0));
 
         // 两个开关（说明文字缩短，避免一行被截断）
         box.addView(prefRowWithSub("常驻在线（不掉登录）",
@@ -4659,7 +4679,7 @@ public class MainActivity extends Activity {
                 ? "今天已签到" + (a.checkinStreak > 0 ? " · 连续 " + a.checkinStreak + " 天" : "")
                 : (a.checkinStreak > 0 ? "连续 " + a.checkinStreak + " 天 · 今天未签到" : "今天未签到");
         ck.addView(U.tv(this, "每日签到 · " + ckState, 10.5f,
-                FmtExt.checkedToday(a.checkinDay) ? U.OK : U.TEXT3),
+                FmtExt.checkedToday(a.checkinDay) ? U.OK : U.faintText()),
                 new LinearLayout.LayoutParams(0, -2, 1f));
         TextView ckToggle = U.tv(this, a.checkin ? "关闭" : "启用", 10.5f, U.PRIMARY);
         ckToggle.setClickable(true);
@@ -4680,7 +4700,7 @@ public class MainActivity extends Activity {
         }
         box.addView(ck);
         if (a.checkinStatus != null && !a.checkinStatus.isEmpty()) {
-            box.addView(U.tv(this, a.checkinStatus, 10f, U.TEXT3), hpad(0, 4, 0, 0));
+            box.addView(U.tv(this, a.checkinStatus, 10f, U.faintText()), hpad(0, 4, 0, 0));
         }
 
         // ---------- 高级段（默认收起）：脚本与统计脚本属于低频配置 ----------
@@ -4695,7 +4715,7 @@ public class MainActivity extends Activity {
         statOps.setGravity(Gravity.CENTER_VERTICAL);
         statOps.setPadding(0, U.dp(this, 10), 0, 0);
         TextView statFix = U.tv(this, a.statOk ? "重新获取统计 ›" : "重试获取统计 ›", 10.5f,
-                a.statOk ? U.TEXT3 : U.WARN);
+                a.statOk ? U.faintText() : U.WARN);
         statFix.setClickable(true);
         statFix.setOnClickListener(v -> refreshStats(a));
         statOps.addView(statFix, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -4747,7 +4767,7 @@ public class MainActivity extends Activity {
         ops.addView(del, weightMargin(8));
         box.addView(ops);
 
-        TextView auth = U.tv(this, in ? "退出这个账号的登录（不影响其他账号）" : "单独登录这个账号", 10.5f, U.TEXT3);
+        TextView auth = U.tv(this, in ? "退出这个账号的登录（不影响其他账号）" : "单独登录这个账号", 10.5f, U.faintText());
         auth.setGravity(Gravity.CENTER);
         auth.setPadding(0, U.dp(this, 10), 0, 0);
         auth.setClickable(true);
@@ -4760,7 +4780,7 @@ public class MainActivity extends Activity {
         if (a.scriptAt > 0 || (a.scriptLog != null && !a.scriptLog.isEmpty())) {
             String st = (a.scriptStatus == null || a.scriptStatus.isEmpty()) ? "脚本运行记录" : a.scriptStatus;
             TextView logRow = U.tv(this, st + " · " + App.ts(a.scriptAt) + " ›", 10f,
-                    st.contains("异常") ? U.BAD : U.TEXT3);
+                    st.contains("异常") ? U.BAD : U.faintText());
             logRow.setPadding(0, U.dp(this, 8), 0, 0);
             logRow.setClickable(true);
             final Model.Account accLog = a;
@@ -4788,7 +4808,7 @@ public class MainActivity extends Activity {
     private View statBox(String label, String value, int color, boolean gap) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        TextView l = U.tv(this, label, 10.5f, U.TEXT3);
+        TextView l = U.tv(this, label, 10.5f, U.faintText());
         l.setMaxLines(1);
         box.addView(l);
         TextView v = U.bold(this, value, 13f, color);
@@ -4909,7 +4929,7 @@ public class MainActivity extends Activity {
     }
 
     private TextView configLabel(String text) {
-        TextView t = U.bold(this, text, 11, U.TEXT3);
+        TextView t = U.bold(this, text, 11, U.faintText());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = U.dp(this, 10);
         lp.bottomMargin = U.dp(this, 5);
@@ -4921,7 +4941,7 @@ public class MainActivity extends Activity {
     private View sectionLabel(String text) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        TextView t = U.tv(this, text, 10.5f, U.TEXT3);
+        TextView t = U.tv(this, text, 10.5f, U.faintText());
         t.setLetterSpacing(0.08f);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(t);
@@ -5018,7 +5038,7 @@ public class MainActivity extends Activity {
         box.addView(email);
         box.addView(formLabel("登录密码"));
         box.addView(pass);
-        TextView hint = U.tv(this, "密码只保存在本机；支持 keyruo.com 一类面板（/api/v1 接口）", 11.5f, U.TEXT3);
+        TextView hint = U.tv(this, "密码只保存在本机；支持 keyruo.com 一类面板（/api/v1 接口）", 11.5f, U.faintText());
         box.addView(hint, hpad(0, 10, 0, 0));
 
         final M3.Sheet sheet = M3.Sheet.build(this)
@@ -5051,7 +5071,7 @@ public class MainActivity extends Activity {
     }
 
     private TextView formLabel(String text) {
-        TextView t = U.bold(this, text, 11.5f, U.TEXT3);
+        TextView t = U.bold(this, text, 11.5f, U.faintText());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = U.dp(this, 12);
         lp.bottomMargin = U.dp(this, 6);
@@ -5226,7 +5246,7 @@ public class MainActivity extends Activity {
         box.addView(U.tv(this, a.scriptStatus == null || a.scriptStatus.isEmpty()
                 ? "运行于 " + App.ts(a.scriptAt) : a.scriptStatus + " · " + App.ts(a.scriptAt),
                 11.5f, U.TEXT2), hpad(0, 0, 0, 8));
-        TextView tv = U.tv(this, log, 10.5f, U.TEXT3);
+        TextView tv = U.tv(this, log, 10.5f, U.faintText());
         tv.setLineSpacing(U.dp(this, 2), 1f);
         tv.setPadding(U.dp(this, 10), U.dp(this, 8), U.dp(this, 10), U.dp(this, 8));
         tv.setBackgroundResource(R.drawable.bg_input);
@@ -5254,13 +5274,13 @@ public class MainActivity extends Activity {
         box.addView(U.bold(this, "让脚本去站点里抓统计", 13f, U.TEXT));
         box.addView(U.tv(this, "统计接口因站点而异，App 不写死：脚本在账号的站点页面里执行，"
                 + "能读 localStorage 的登录态、能带令牌请求任意接口，结果写回「数据统计」。",
-                11.5f, U.TEXT3), hpad(0, 6, 0, 0));
+                11.5f, U.faintText()), hpad(0, 6, 0, 0));
 
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setBackground(U.rr(U.CARD2, 10, this));
         info.setPadding(U.dp(this, 12), U.dp(this, 10), U.dp(this, 12), U.dp(this, 10));
-        info.addView(U.tv(this, "当前：", 10.5f, U.TEXT3));
+        info.addView(U.tv(this, "当前：", 10.5f, U.faintText()));
         info.addView(U.bold(this, usingBuiltin ? "内置统计抓取脚本"
                         + (builtin.isEmpty() ? "（未找到）" : "（" + builtin.length() + " 字符）")
                         : a.statScriptName.isEmpty() ? "自定义统计脚本" : a.statScriptName,
@@ -5268,14 +5288,14 @@ public class MainActivity extends Activity {
         String lastSt = a.statScriptAt <= 0 ? "还没运行过"
                 : (a.statScriptStatus.isEmpty() ? "上次运行 " + App.ts(a.statScriptAt) : a.statScriptStatus)
                 + " · " + App.ts(a.statScriptAt);
-        info.addView(U.tv(this, lastSt, 10.5f, U.TEXT3), hpad(0, 4, 0, 0));
+        info.addView(U.tv(this, lastSt, 10.5f, U.faintText()), hpad(0, 4, 0, 0));
         box.addView(info, hpad(0, 10, 0, 0));
 
-        final TextView statusTv = U.tv(this, "", 10.5f, U.TEXT3);
+        final TextView statusTv = U.tv(this, "", 10.5f, U.faintText());
         statusTv.setPadding(0, U.dp(this, 10), 0, 0);
         box.addView(statusTv);
 
-        final TextView logsTv = U.tv(this, "", 10f, U.TEXT3);
+        final TextView logsTv = U.tv(this, "", 10f, U.faintText());
         logsTv.setLineSpacing(U.dp(this, 1.5f), 1f);
         logsTv.setPadding(U.dp(this, 10), U.dp(this, 8), U.dp(this, 10), U.dp(this, 8));
         logsTv.setBackgroundResource(R.drawable.bg_input);
@@ -5351,7 +5371,7 @@ public class MainActivity extends Activity {
         bView.setOnClickListener(v -> {
             String script = usingBuiltin ? builtin : a.statScript;
             LinearLayout sb = U.group(this);
-            TextView tv = U.tv(this, script, 10f, U.TEXT3);
+            TextView tv = U.tv(this, script, 10f, U.faintText());
             tv.setLineSpacing(U.dp(this, 1.5f), 1f);
             tv.setPadding(U.dp(this, 10), U.dp(this, 8), U.dp(this, 10), U.dp(this, 8));
             tv.setBackgroundResource(R.drawable.bg_input);
@@ -5367,7 +5387,7 @@ public class MainActivity extends Activity {
 
         box.addView(U.tv(this, "输出：window.__gwOut = { totalTokens, inputTokens, outputTokens, "
                 + "cacheTokens, requests, totalCost, todayCost, avgLatencyMs }，缺的字段不覆盖。",
-                10.5f, U.TEXT3), hpad(0, 10, 0, 0));
+                10.5f, U.faintText()), hpad(0, 10, 0, 0));
 
         sheet.actions("", null, "关闭", sheet::dismiss);
         sheet.show();
@@ -5574,7 +5594,7 @@ public class MainActivity extends Activity {
         box.addView(U.tv(this, "对所有账号生效；某个账号单独设了脚本时以那个为准。\n"
                 + "输入：window.__gw = { origin, email, token, keys[] }\n"
                 + "输出：window.__gwOut = { keys:[...], balance, quota, quotaUsed }\n"
-                + "在本机沙箱运行、不允许联网，留空 = 不使用脚本。", 11f, U.TEXT3));
+                + "在本机沙箱运行、不允许联网，留空 = 不使用脚本。", 11f, U.faintText()));
         box.addView(et, hpad(0, 10, 0, 0));
         LinearLayout tools2 = new LinearLayout(this);
         tools2.setOrientation(LinearLayout.HORIZONTAL);
@@ -5621,7 +5641,7 @@ public class MainActivity extends Activity {
         LinearLayout box = U.group(this);
         box.addView(U.tv(this, "输入：window.__gw = { origin, email, token, keys[] }\n"
                 + "输出：window.__gwOut = { keys:[...], balance, quota, quotaUsed }\n"
-                + "留空表示用「设置 → 共用脚本」；脚本在本机沙箱运行，不允许联网。", 11f, U.TEXT3));
+                + "留空表示用「设置 → 共用脚本」；脚本在本机沙箱运行，不允许联网。", 11f, U.faintText()));
         box.addView(et, hpad(0, 10, 0, 0));
         final M3.Sheet sheet = M3.Sheet.build(this)
                 .title("JS 脚本 · " + a.label())
@@ -5661,7 +5681,7 @@ public class MainActivity extends Activity {
     /** 低余额阈值（0 = 关闭） */
     private void editLowBalance() {
         LinearLayout box = U.group(this);
-        box.addView(U.tv(this, "余额低于这个数值时，账号卡片标红并在顶部提示。填 0 关闭提醒。", 11.5f, U.TEXT3));
+        box.addView(U.tv(this, "余额低于这个数值时，账号卡片标红并在顶部提示。填 0 关闭提醒。", 11.5f, U.faintText()));
         final EditText et = DialogX.field(this, "例如 5（美元）",
                 App.store.settings.lowBalance <= 0 ? "" : String.valueOf(App.store.settings.lowBalance), false);
         et.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -5786,7 +5806,7 @@ public class MainActivity extends Activity {
         }
         ImageView chev = row.findViewById(R.id.img_chevron);
         chev.setImageTintList(android.content.res.ColorStateList.valueOf(
-                danger ? U.alpha(U.BAD, 0.7f) : U.TEXT3));
+                danger ? U.alpha(U.BAD, 0.7f) : U.faintText()));
         row.setOnClickListener(v -> onClick.run());
         return row;
     }
@@ -5839,6 +5859,77 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    /**
+     * 数据体检：把「指向已删除对象的残留」列清楚，一键清掉。
+     * 这些东西不影响使用，但会让统计数字虚高、导出出现幽灵条目。
+     */
+    private void healthCheckSheet() {
+        final List<Model.Key> ok1 = App.store.orphanKeys();
+        final List<Model.Ping> ok2 = App.store.orphanPings();
+        final List<String> ok3 = App.store.orphanModelProviders();
+        final List<Model.Provider> ok4 = App.store.orphanAccountProviders();
+        // 总数要和「一键清理」实际清掉的条数一致：失效账号网关会连同它名下的密钥、
+        // 模型缓存一起清，这里也算进去，免得用户看到「发现 5 条」却提示「已清理 7 条」。
+        int total = App.store.orphanTotal();
+
+        LinearLayout body = U.col(this);
+        body.setPadding(U.dp(this, 16), U.dp(this, 4), U.dp(this, 16), U.dp(this, 8));
+        if (total == 0) {
+            body.addView(U.tv(this, "结构很干净：没有孤儿密钥、孤儿测速记录、孤儿模型缓存或失效的账号网关。",
+                    12f, U.OK));
+        } else {
+            // 条数已经在副标里说过一次了，正文不再重复
+            body.addView(U.tv(this, "按类清点如下，点右下角「一键清理」即可全部清掉：",
+                    11.5f, U.faintText()), U.lpm(this, -1, -2, 6));
+            String[][] rows = {
+                    {"孤儿密钥", ok1.size() + " 把", "所属网关已被删除"},
+                    {"孤儿测速记录", ok2.size() + " 条", "对应密钥已不存在"},
+                    {"孤儿模型缓存", ok3.size() + " 个网关", "网关已删除但模型清单还在"},
+                    {"失效账号网关", ok4.size() + " 个", ok4Sub(ok4)},
+            };
+            for (String[] r : rows) {
+                if ("0 把".equals(r[1]) || "0 条".equals(r[1]) || "0 个网关".equals(r[1])
+                        || "0 个".equals(r[1])) continue;
+                LinearLayout row = U.row(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, U.dp(this, 9), 0, U.dp(this, 9));
+                LinearLayout mid = U.col(this);
+                mid.addView(U.bold(this, r[0], 12f, U.TEXT));
+                mid.addView(U.tv(this, r[2], 10.5f, U.faintText()));
+                row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+                row.addView(U.tv(this, r[1], 12f, U.BAD));
+                body.addView(row);
+            }
+            body.addView(U.tv(this, "这些数据不影响正常使用，但会让统计数字虚高、导出时出现幽灵条目。"
+                    + "清理只动本机，不涉及任何站点。", 10.5f, U.faintText()), U.lpm(this, -1, -2, 8));
+        }
+
+        M3.Sheet sh = M3.Sheet.build(this).title("数据体检")
+                .subtitle(total == 0 ? "一切正常" : ("发现 " + total + " 条可清理的残留"))
+                .scrollBody(body);
+        if (total > 0) {
+            sh.actions("一键清理", () -> {
+                int n = App.store.sanitize();
+                App.saveAsync();
+                lastStructKey = null;
+                render();
+                U.toast(this, "已清理 " + n + " 条残留数据");
+            }, "关闭", null);
+        } else {
+            sh.actions(null, null, "关闭", null);
+        }
+        sh.show();
+    }
+
+    /** 失效账号网关的副标题：带上会一起清掉的密钥条数 */
+    private String ok4Sub(List<Model.Provider> ps) {
+        int kn = 0;
+        for (Model.Provider p : ps) kn += App.store.keysOf(p.id).size();
+        String base = "网关指向的站点账号已被删除";
+        if (kn == 0) return base;
+        return base + "，会连同 " + kn + " 把密钥一起清";
+    }
+
     /* ================== 备份 / 恢复 ================== */
 
     /** 备份面板：说明里面有什么、能存文件 / 分享 / 直接复制 */
@@ -5865,7 +5956,7 @@ public class MainActivity extends Activity {
                 + accN + " 个站点账号（含密码，用于自动续期）· "
                 + withModels + " 个网关的模型缓存 · "
                 + "外观（" + themeName + " / " + U.THEME_NAMES[Math.max(0, Math.min(3,
-                        App.store.settings.themeColor))] + "）。", 11.5f, U.TEXT3));
+                        App.store.settings.themeColor))] + "）。", 11.5f, U.faintText()));
         box.addView(U.tv(this, "文件是明文 JSON，请自己保管好；恢复时会整份替换当前数据。",
                 11f, U.WARN), U.lpm(this, -1, -2, 8));
 
@@ -6216,7 +6307,7 @@ public class MainActivity extends Activity {
                 12f, U.TEXT));
         body.addView(U.tv(this, p.name + " · " + k.shortValue() + " · "
                 + U.statusText(k.status) + (k.latency > 0 ? " · " + k.latency + "ms" : ""),
-                10.5f, U.TEXT3), U.lpm(this, -1, -2, 4));
+                10.5f, U.faintText()), U.lpm(this, -1, -2, 4));
 
         LinearLayout r1 = U.row(this);
         r1.setPadding(0, U.dp(this, 12), 0, 0);
@@ -6295,7 +6386,7 @@ public class MainActivity extends Activity {
         String chipTxt = k.status == Model.Key.ST_UNKNOWN ? "未检测" : U.statusText(k.status);
         if (!chipTxt.contentEquals(chip.getText())) {
             chip.setText(chipTxt);
-            chip.setTextColor(k.status == Model.Key.ST_UNKNOWN ? U.TEXT3 : U.statusColor(k.status));
+            chip.setTextColor(k.status == Model.Key.ST_UNKNOWN ? U.faintText() : U.statusColor(k.status));
             chip.setBackgroundResource(chipBgFor(k.status));
         }
 
@@ -6311,7 +6402,7 @@ public class MainActivity extends Activity {
         // 停用的密钥整行变淡，一眼能区分
         v.setAlpha(k.enabled ? 1f : 0.45f);
         TextView keyTv2 = v.findViewById(R.id.tv_key);
-        keyTv2.setTextColor(k.enabled ? U.TEXT : U.TEXT3);
+        keyTv2.setTextColor(k.enabled ? U.TEXT : U.faintText());
     }
 
     /* -------- 模型视图 -------- */
@@ -6363,7 +6454,7 @@ public class MainActivity extends Activity {
             Model.Ping cur = ping(p.id, m);
             LinearLayout box = U.group(this);
             box.addView(infoRow("状态", cur == null ? "还没测过" : U.statusText(cur.status),
-                    cur == null ? U.TEXT3 : U.statusColor(cur.status)));
+                    cur == null ? U.faintText() : U.statusColor(cur.status)));
             box.addView(infoRow("延迟", cur == null ? "-" : U.fmtMs(cur.latency), U.TEXT));
             box.addView(infoRow("HTTP", cur == null || cur.http == 0 ? "-" : String.valueOf(cur.http), U.TEXT));
             if (cur != null && !TextUtils.isEmpty(cur.reason)) {
@@ -6444,7 +6535,7 @@ public class MainActivity extends Activity {
     }
 
     private TextView textSmall(String s) {
-        TextView t = U.tv(this, s, 11.5f, U.TEXT3);
+        TextView t = U.tv(this, s, 11.5f, U.faintText());
         t.setPadding(0, U.dp(this, 8), 0, U.dp(this, 4));
         t.setLineSpacing(U.dp(this, 2), 1f);
         return t;
@@ -6646,7 +6737,7 @@ public class MainActivity extends Activity {
     private void showAccountHealth() {
         LinearLayout box = U.group(this);
         if (App.store.accounts.isEmpty()) {
-            box.addView(U.tv(this, "还没有站点账号，去「账号」页登录一个", 12f, U.TEXT3));
+            box.addView(U.tv(this, "还没有站点账号，去「账号」页登录一个", 12f, U.faintText()));
         }
         for (Model.Account a : App.store.accounts) {
             LinearLayout row = U.group(this);
@@ -6663,7 +6754,7 @@ public class MainActivity extends Activity {
             line1.addView(name, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             TextView st = U.tv(this, a.loggedIn() ? "在线" : "离线", 11f,
-                    a.loggedIn() ? U.OK : U.TEXT3);
+                    a.loggedIn() ? U.OK : U.faintText());
             line1.addView(st);
             row.addView(line1);
             StringBuilder sub = new StringBuilder();
@@ -6673,7 +6764,7 @@ public class MainActivity extends Activity {
                     .append(money(a.quotaLimit - Math.max(0, a.quotaUsed))).append('/').append(money(a.quotaLimit));
             if (a.lastError != null && !a.lastError.isEmpty()) sub.append(" · ").append(a.lastError);
             row.addView(U.tv(this, sub.toString(), 11f,
-                    (a.lastError != null && !a.lastError.isEmpty()) ? U.BAD : U.TEXT3));
+                    (a.lastError != null && !a.lastError.isEmpty()) ? U.BAD : U.faintText()));
             box.addView(row, hpad(0, 8, 0, 0));
         }
         final M3.Sheet sheet = M3.Sheet.build(this)
@@ -6731,7 +6822,7 @@ public class MainActivity extends Activity {
         card.addView(logo, U.lp(U.dp(this, 56), U.dp(this, 56)));
         LinearLayout txt = U.col(this);
         TextView name = U.bold(this, "网关密钥管家", 16, U.TEXT);
-        TextView ver = U.tv(this, "版本 " + BuildConfig.VERSION_NAME + " · Android 7.0+", 11.5f, U.TEXT3);
+        TextView ver = U.tv(this, "版本 " + BuildConfig.VERSION_NAME + " · Android 7.0+", 11.5f, U.faintText());
         ver.setPadding(0, U.dp(this, 3), 0, 0);
         txt.addView(name);
         txt.addView(ver);
@@ -6846,7 +6937,7 @@ public class MainActivity extends Activity {
         final EditText keys = DialogX.field(this, "sk-xxxx\nsk-yyyy", "", true);
         box.addView(keys, U.lpm(this, -1, -2, 6));
         box.addView(U.tv(this, "同一个域名的密钥会自动归到一组；已存在的密钥不会重复添加。",
-                11.5f, U.TEXT3), U.lpm(this, -1, -2, 8));
+                11.5f, U.faintText()), U.lpm(this, -1, -2, 8));
 
         M3.Sheet.build(this)
                 .title(p == null ? "新增网关" : "编辑网关")
@@ -6975,7 +7066,7 @@ public class MainActivity extends Activity {
             else badN++;
         }
         body.addView(U.tv(this, all.size() + " 把密钥 · 可用 " + okN + " · 未测 " + unN
-                + (badN > 0 ? " · 未通过 " + badN : ""), 11f, U.TEXT3),
+                + (badN > 0 ? " · 未通过 " + badN : ""), 11f, U.faintText()),
                 U.lpm(this, -1, -2, 4));
 
         String[][] opts = {
@@ -6991,10 +7082,10 @@ public class MainActivity extends Activity {
             row.setPadding(U.dp(this, 12), U.dp(this, 11), U.dp(this, 12), U.dp(this, 11));
             row.setClickable(true);
             LinearLayout mid = U.col(this);
-            mid.addView(U.bold(this, o[0], 12.5f, count == 0 ? U.TEXT3 : U.TEXT));
-            mid.addView(U.tv(this, o[1], 10.5f, U.TEXT3));
+            mid.addView(U.bold(this, o[0], 12.5f, count == 0 ? U.faintText() : U.TEXT));
+            mid.addView(U.tv(this, o[1], 10.5f, U.faintText()));
             row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
-            row.addView(U.tv(this, count + "", 12f, count == 0 ? U.TEXT3 : U.PRIMARY));
+            row.addView(U.tv(this, count + "", 12f, count == 0 ? U.faintText() : U.PRIMARY));
             row.setOnClickListener(v -> {
                 M3.LastDialog.dismissAll();
                 if (count == 0) { U.toast(this, "这一类里没有密钥"); return; }
@@ -7177,7 +7268,7 @@ public class MainActivity extends Activity {
     private View infoRow(String label, String value, int valueColor) {
         LinearLayout r = U.row(this);
         r.setPadding(U.dp(this, 16), U.dp(this, 14), U.dp(this, 16), U.dp(this, 14));
-        r.addView(U.tv(this, label, 12.5f, U.TEXT3), U.lp(0, -2, 1f));
+        r.addView(U.tv(this, label, 12.5f, U.faintText()), U.lp(0, -2, 1f));
         TextView v = U.tv(this, value, 13, valueColor);
         v.setGravity(Gravity.RIGHT);
         v.setMaxLines(3);

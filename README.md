@@ -1,13 +1,18 @@
-# 网关密钥管家 v2.20（Android）
+# 网关密钥管家 v2.31（Android）
 
 批量检测 / 管理 AI 网关（中转站）的 API 密钥：粘贴任意文本自动识别网关与密钥、按地址自动归组、
-一键并发探活、9 种格式一键导出到其它 app。
+一键并发探活、11 种格式一键导出到其它 app。
 
-* 安装包：**`GatewayKeyManager-v2.20.apk`**（439 KB，Android 7.0+，已签名，含 OkHttp）
+* 安装包：**`GatewayKeyManager-v2.31.apk`**（464 KB，Android 7.0+，已签名，含 OkHttp）
 * Release：<https://github.com/yz8023/ApiGatewayTool/releases/latest>
 * 源码：`src/`，纯 Java + XML 布局，无 Gradle，**6 秒命令行出包**
 
 ---
+
+## v2.31：数据体检 + 幽灵数据清理 + 浅色次要文字加深
+- **数据体检**：设置页一键体检，四类残留（孤儿密钥 / 孤儿测速 / 孤儿模型缓存 / 失效账号网关）按类清点、一键清理，只动本机。
+- **判定修正**：孤儿测速同时看密钥和网关是否还在；清理顺序改为先测速后密钥；条数按实际移除计算。
+- **浅色可读性**：次要文字换成 `faintText()`，白底对比度 4.38 → 5.1。
 
 ## v2.30：分组测速弹层 + 清理时效提醒 + 账号设置分段
 - **分组测速弹层**：整组全测 / 只测没通过的 / 只测没测过的，各带数量，先给你这一组的家底。
@@ -291,7 +296,7 @@ src/com/gw/app/
   SmartParser.java  识别：URL 规范化、同源合并、密钥提取、多网关配对、JSON
   Net.java          OkHttp 探活 / 模型列表 / 三协议适配测速
   Engine.java       并发引擎（线程池 + 信号量 + 可取消）
-  Exporter.java     9 种导出格式
+  Exporter.java     11 种导出格式
   Crash.java        崩溃捕获 + 诊断日志
   MainActivity.java XML 布局驱动的单页 UI
   ui/               DialogX / ImportSheet / ExportSheet / ShareKit / U

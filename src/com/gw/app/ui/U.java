@@ -27,6 +27,9 @@ public class U {
             OK, WARN, BAD, OK_BG, WARN_BG, BAD_BG, SURFACE_2, SURFACE_3, OUTLINE, SCRIM, TAB_BG;
     public static boolean LIGHT = false;
     public static final String[] THEME_NAMES = Palette.THEME_NAMES;
+
+    /** 浅色下更实的次要文字色 */
+    public static int faintText() { return Palette.faintText(); }
     public static final int[] THEME_COLORS = Palette.THEME_COLORS;
     public static final int[] THEME_DARK = Palette.THEME_DARK;
 

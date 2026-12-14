@@ -43,7 +43,7 @@ public final class Metrics {
         b.setBackground(U.rr(U.CARD2, 10, a));
         b.setPadding(U.dp(a, 10), U.dp(a, 8), U.dp(a, 10), U.dp(a, 8));
 
-        TextView l = U.tv(a, label, 10f, U.TEXT3);
+        TextView l = U.tv(a, label, 10f, U.faintText());
         l.setMaxLines(1);
         b.addView(l);
 
@@ -54,7 +54,7 @@ public final class Metrics {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (sub != null && !sub.isEmpty()) {
-            TextView s = U.tv(a, sub, 9.5f, U.TEXT3);
+            TextView s = U.tv(a, sub, 9.5f, U.faintText());
             s.setMaxLines(1);
             s.setEllipsize(android.text.TextUtils.TruncateAt.END);
             b.addView(s);
@@ -108,7 +108,7 @@ public final class Metrics {
         head.addView(t2, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         if (sub != null && !sub.isEmpty()) {
-            TextView s = U.tv(a, sub, 9.5f, U.TEXT3);
+            TextView s = U.tv(a, sub, 9.5f, U.faintText());
             s.setMaxLines(1);
             s.setEllipsize(android.text.TextUtils.TruncateAt.END);
             s.setGravity(Gravity.END);
@@ -138,7 +138,7 @@ public final class Metrics {
         top.setGravity(Gravity.CENTER_VERTICAL);
 
         String title = k.note != null && !k.note.isEmpty() ? k.note : k.shortValue();
-        TextView name = U.bold(a, title, 12f, k.enabled ? U.TEXT : U.TEXT3);
+        TextView name = U.bold(a, title, 12f, k.enabled ? U.TEXT : U.faintText());
         name.setMaxLines(1);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0,
@@ -158,7 +158,7 @@ public final class Metrics {
         String created = dateOnly(k.createdAt);
         if ("永久".equals(created)) created = "—";
         TextView sub = U.tv(a, "额度 " + quota(k) + " · 创建 " + created
-                + " · 到期 " + dateOnly(k.expiresAt), 10.5f, U.TEXT3);
+                + " · 到期 " + dateOnly(k.expiresAt), 10.5f, U.faintText());
         sub.setMaxLines(2);
         sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         row.addView(sub);
@@ -179,7 +179,7 @@ public final class Metrics {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         if (keys.isEmpty()) {
-            box.addView(U.tv(a, "还没有同步到密钥，点「保存并同步」后自动出现", 11f, U.TEXT3));
+            box.addView(U.tv(a, "还没有同步到密钥，点「保存并同步」后自动出现", 11f, U.faintText()));
             return box;
         }
         for (int i = 0; i < keys.size(); i++) {

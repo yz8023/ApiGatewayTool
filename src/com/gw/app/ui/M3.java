@@ -158,7 +158,7 @@ public class M3 {
         }
 
         public Sheet subtitle(String text) {
-            TextView t = U.tv(activity, text, 12.5f, U.TEXT3);
+            TextView t = U.tv(activity, text, 12.5f, U.faintText());
             t.setLineSpacing(U.dp(activity, 3), 1f);
             content.addView(t, U.lpm(activity, -1, -2, 6));
             return this;

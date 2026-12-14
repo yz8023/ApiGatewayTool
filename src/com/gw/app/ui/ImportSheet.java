@@ -134,7 +134,7 @@ public class ImportSheet {
                     final View cb = LayoutInflater.from(a).inflate(R.layout.item_key_check, keyBox, false);
                     TextView label = cb.findViewById(R.id.tv_label);
                     label.setText(dup ? "（已存在）" + U.ellipsize(k, 30) : U.ellipsize(k, 40));
-                    label.setTextColor(dup ? U.TEXT3 : U.TEXT2);
+                    label.setTextColor(dup ? U.faintText() : U.TEXT2);
                     cb.setTag(k);
                     cb.setEnabled(!dup);
                     cb.setSelected(!dup);

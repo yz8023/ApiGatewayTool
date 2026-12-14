@@ -11,6 +11,21 @@ import com.gw.app.Fmt;
 public class CoreTests {
     static int pass = 0, fail = 0;
 
+    static double lum(int c) {
+        int[] rgb = {(c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF};
+        double[] v = new double[3];
+        for (int i = 0; i < 3; i++) {
+            double x = rgb[i] / 255.0;
+            v[i] = x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    }
+
+    static double contrast(int a, int b) {
+        double la = lum(a), lb = lum(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    }
+
     static void eq(String label, Object got, Object want) {
         boolean ok = Objects.equals(String.valueOf(got), String.valueOf(want));
         if (ok) { pass++; System.out.println("  OK  " + label); }
@@ -829,6 +844,13 @@ public class CoreTests {
 
         System.out.println("== v2.17 主题 / 复制 / 智能诊断 ==");
         // 深浅色 + 主题色调色板
+        // 浅色主题的次要文字：白底对比度要过 4.5，深色主题保持原值
+        com.gw.app.ui.Palette.apply(true, 0);
+        ok("浅色次要文字对比度>=4.5", contrast(com.gw.app.ui.Palette.faintText(), 0xFFFFFFFF) >= 4.5,
+                String.format("%.2f", contrast(com.gw.app.ui.Palette.faintText(), 0xFFFFFFFF)));
+        ok("浅色次要文字比 TEXT3 更深", lum(com.gw.app.ui.Palette.faintText()) < lum(com.gw.app.ui.Palette.TEXT3),
+                "" + Integer.toHexString(com.gw.app.ui.Palette.faintText()));
+
         com.gw.app.ui.Palette.apply(false, 0);
         ok("深色背景是深的", com.gw.app.ui.Palette.BG == 0xFF0F1216, "");
         ok("深色文字是亮的", com.gw.app.ui.Palette.TEXT == 0xFFE6EAF0, "");
@@ -1087,6 +1109,52 @@ public class CoreTests {
         // ===== v2.30：帮助覆盖分组测速 / 清理时效 =====
         ok("帮助讲了分组测速弹层", all.contains("分组测速弹层"), "");
         ok("帮助讲了清理时效提醒", all.contains("超过 24 小时"), "");
+
+        // ===== v2.31：帮助覆盖数据体检 =====
+        ok("帮助讲了数据体检", all.contains("数据体检"), "");
+        ok("帮助讲了体检能清哪几类", all.contains("孤儿密钥") && all.contains("孤儿测速记录")
+                && all.contains("孤儿模型缓存") && all.contains("失效的账号网关"), "");
+
+        // ===== v2.31：数据体检（孤儿数据） =====
+        Model.Store hs = new Model.Store();
+        Model.Provider hp = new Model.Provider("hp1", "活着", "https://a.example");
+        hs.providers.add(hp);
+        Model.Key hk1 = new Model.Key(); hk1.id = "hk1"; hk1.providerId = "hp1"; hk1.value = "sk-live";
+        Model.Key hk2 = new Model.Key(); hk2.id = "hk2"; hk2.providerId = "gone"; hk2.value = "sk-orphan";
+        hs.keys.add(hk1); hs.keys.add(hk2);
+        Model.Ping hpg = new Model.Ping(); hpg.keyId = "hk2"; hpg.providerId = "gone"; hpg.model = "m";
+        hs.pings.add(hpg);
+        hs.models.put("gone", new java.util.ArrayList<>(java.util.Arrays.asList("m")));
+        ok("识别孤儿密钥", hs.orphanKeys().size() == 1, "" + hs.orphanKeys().size());
+        ok("孤儿模型缓存包含已删网关的缓存",
+                hs.orphanModelProviders().contains("gone"), hs.orphanModelProviders().toString());
+        ok("识别孤儿测速", hs.orphanPings().size() == 1,
+                "pings=" + hs.pings.size() + " orph=" + hs.orphanPings().size());
+        // 谁往 models 里放东西谁负责清：这里显式只放一个孤儿网关的缓存
+        hs.models.clear();
+        hs.models.put("gone", new java.util.ArrayList<>(java.util.Arrays.asList("m")));
+        ok("识别孤儿模型缓存", hs.orphanModelProviders().size() == 1,
+                hs.orphanModelProviders().toString());
+        int cleaned = hs.sanitize();
+        ok("清理条数>0", cleaned > 0, "" + cleaned);
+        ok("清理后没有孤儿密钥", hs.orphanKeys().isEmpty(), "");
+        ok("清理后没有孤儿测速", hs.orphanPings().isEmpty(), "");
+        ok("清理后没有孤儿模型缓存", hs.orphanModelProviders().isEmpty(), "");
+        ok("干净的网关和密钥还在", hs.keys.size() == 1 && hs.keys.get(0).id.equals("hk1"), "");
+        ok("再体检一次是 0", hs.sanitize() == 0, "");
+        // 账号网关：账号没了
+        Model.Store hs2 = new Model.Store();
+        Model.Provider srp = new Model.Provider("srp1", "孤儿网关", "https://b.example");
+        srp.accountId = "no-such-account";
+        hs2.providers.add(srp);
+        Model.Key srk = new Model.Key(); srk.id = "srk1"; srk.providerId = "srp1";
+        hs2.keys.add(srk);
+        ok("识别失效账号网关", hs2.orphanAccountProviders().size() == 1, "");
+        // 体检总数必须等于一键清理实际清掉的条数（含随网关走的密钥）
+        eq("体检总数含随失效网关一起清的密钥", hs2.orphanTotal(), 2);
+        eq("清理条数与体检总数一致", hs2.sanitize(), 2);
+
+        ok("清理后网关与密钥都没了", hs2.providers.isEmpty() && hs2.keys.isEmpty(), "");
 
         com.gw.app.ui.Palette.apply(false, 0);
 

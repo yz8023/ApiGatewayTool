@@ -180,14 +180,14 @@ public class ModelList {
             if (st.countTv != null) {
                 st.countTv.setText(hitCount == 0 ? ""
                         : (Math.min(st.hitIndex + 1, hitCount) + "/" + hitCount));
-                st.countTv.setTextColor(hitCount == 0 ? U.TEXT3 : U.PRIMARY);
+                st.countTv.setTextColor(hitCount == 0 ? U.faintText() : U.PRIMARY);
             }
             boolean has = !st.q.isEmpty();
             if (st.clearTv != null) st.clearTv.setVisibility(has ? View.VISIBLE : View.GONE);
             if (st.navRow != null) st.navRow.setVisibility(has ? View.VISIBLE : View.GONE);
             if (st.hintTv != null) {
                 st.hintTv.setText(hitCount == 0 ? "没有命中" : "命中 " + hitCount + " 条");
-                st.hintTv.setTextColor(hitCount == 0 ? U.BAD : U.TEXT3);
+                st.hintTv.setTextColor(hitCount == 0 ? U.BAD : U.faintText());
             }
             return;
         }
@@ -199,7 +199,7 @@ public class ModelList {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(U.tv(a, "\u2315", 15f, U.TEXT3));
+        row.addView(U.tv(a, "\u2315", 15f, U.faintText()));
 
         final EditText ed = DialogX.field(a, "搜索密钥备注 / 密钥 / 模型名", st.q, false);
         ed.setSingleLine(true);
@@ -216,10 +216,10 @@ public class ModelList {
         row.addView(ed, elp);
 
         st.countTv = U.tv(a, hitCount == 0 ? "" : (Math.min(st.hitIndex + 1, hitCount) + "/" + hitCount),
-                11f, hitCount == 0 ? U.TEXT3 : U.PRIMARY);
+                11f, hitCount == 0 ? U.faintText() : U.PRIMARY);
         row.addView(st.countTv);
 
-        st.clearTv = U.tv(a, "\u2715", 13f, U.TEXT3);
+        st.clearTv = U.tv(a, "\u2715", 13f, U.faintText());
         st.clearTv.setPadding(U.dp(a, 8), U.dp(a, 2), U.dp(a, 4), U.dp(a, 2));
         st.clearTv.setOnClickListener(v -> {
             if (st.ed != null) st.ed.setText("");
@@ -235,7 +235,7 @@ public class ModelList {
         nav.setGravity(Gravity.CENTER_VERTICAL);
         nav.setPadding(0, U.dp(a, 7), 0, 0);
         st.hintTv = U.tv(a, hitCount == 0 ? "没有命中" : "命中 " + hitCount + " 条",
-                10.5f, hitCount == 0 ? U.BAD : U.TEXT3);
+                10.5f, hitCount == 0 ? U.BAD : U.faintText());
         nav.addView(st.hintTv, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView prev = U.tv(a, "\u2039 上一个", 11.5f, U.PRIMARY);
@@ -311,7 +311,7 @@ public class ModelList {
         if (onSelect != null) {
             // 自绘勾选框（不用系统 CheckBox，保持 Material 观感）
             TextView box = U.tv(act, checked ? "\u2713" : "", 12f,
-                    checked ? U.onPrimary() : U.TEXT3);
+                    checked ? U.onPrimary() : U.faintText());
             box.setGravity(Gravity.CENTER);
             box.setTypeface(Typeface.DEFAULT_BOLD);
             box.setBackground(U.rr(checked ? U.PRIMARY : U.CARD2, 7,
@@ -342,7 +342,7 @@ public class ModelList {
         LinearLayout nameRow = new LinearLayout(act);
         nameRow.setOrientation(LinearLayout.HORIZONTAL);
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = U.bold(act, "", 12.5f, it.key.enabled ? U.TEXT : U.TEXT3);
+        TextView name = U.bold(act, "", 12.5f, it.key.enabled ? U.TEXT : U.faintText());
         name.setMaxLines(1);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setText(highlight(label(it), q, U.ACCENT2, U.TEXT));
@@ -356,7 +356,7 @@ public class ModelList {
         subRow.setGravity(Gravity.CENTER_VERTICAL);
         subRow.setPadding(0, U.dp(act, 3), 0, 0);
         TextView from = U.tv(act, it.fromAccount ? "来自 " + it.source : "手动导入", 9.5f,
-                it.fromAccount ? U.PRIMARY : U.TEXT3);
+                it.fromAccount ? U.PRIMARY : U.faintText());
         from.setMaxLines(1);
         from.setMaxWidth(U.dp(act, 120));
         from.setEllipsize(TextUtils.TruncateAt.END);
@@ -370,7 +370,7 @@ public class ModelList {
             sub.append(it.key.groupName);
         }
         if (sub.length() > 0) {
-            TextView subTv = U.tv(act, "", 10f, U.TEXT3);
+            TextView subTv = U.tv(act, "", 10f, U.faintText());
             subTv.setMaxLines(1);
             subTv.setEllipsize(TextUtils.TruncateAt.END);
             subTv.setText(highlight(sub.toString(), q, U.ACCENT2, U.TEXT2));
@@ -388,7 +388,7 @@ public class ModelList {
 
         int mc = models(it.provider.id).size();
         TextView modelsTag = U.tv(act, mc == 0 ? "无模型" : mc + " 模型", 10f,
-                isCurrentHit ? U.PRIMARY : U.TEXT3);
+                isCurrentHit ? U.PRIMARY : U.faintText());
         modelsTag.setMaxLines(1);
         modelsTag.setPadding(U.dp(act, 6), 0, 0, 0);
         head.addView(modelsTag);
@@ -409,7 +409,7 @@ public class ModelList {
         meta.setOrientation(LinearLayout.HORIZONTAL);
         meta.setGravity(Gravity.CENTER_VERTICAL);
         meta.setPadding(0, U.dp(act, 8), 0, 0);
-        TextView srcLine = U.tv(act, SourceText.full(it.key, it.host), 10f, U.TEXT3);
+        TextView srcLine = U.tv(act, SourceText.full(it.key, it.host), 10f, U.faintText());
         srcLine.setMaxLines(1);
         srcLine.setEllipsize(TextUtils.TruncateAt.END);
         meta.addView(srcLine, new LinearLayout.LayoutParams(0,
@@ -490,7 +490,7 @@ public class ModelList {
         });
         probeRow.addView(probe, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView quota = U.tv(act, Metrics.quota(it.key), 10f, U.TEXT3);
+        TextView quota = U.tv(act, Metrics.quota(it.key), 10f, U.faintText());
         quota.setMaxLines(1);
         quota.setEllipsize(TextUtils.TruncateAt.END);
         probeRow.addView(quota);
@@ -500,7 +500,7 @@ public class ModelList {
         if (ms.isEmpty()) {
             TextView empty = U.tv(act, fetching
                     ? "正在通过这个网关拉取模型列表…"
-                    : "还没有模型列表，点上面的「拉取模型」用它拉一次", 11f, U.TEXT3);
+                    : "还没有模型列表，点上面的「拉取模型」用它拉一次", 11f, U.faintText());
             empty.setPadding(0, U.dp(act, 8), 0, 0);
             card.addView(empty);
             return card;
@@ -517,7 +517,7 @@ public class ModelList {
         }
         card.addView(list);
         if (ms.size() > 400) {
-            card.addView(U.tv(act, "仅显示前 400 个，共 " + ms.size() + " 个", 10.5f, U.TEXT3));
+            card.addView(U.tv(act, "仅显示前 400 个，共 " + ms.size() + " 个", 10.5f, U.faintText()));
         }
         return card;
     }
@@ -573,7 +573,7 @@ public class ModelList {
         String stText = running ? "测试中…"
                 : (pg == null ? "点一下测" : PingText.shortReason(pg));
         TextView st = U.tv(act, stText, 10f,
-                running ? U.PRIMARY : (pg == null ? U.TEXT3 : U.statusColor(pg.status)));
+                running ? U.PRIMARY : (pg == null ? U.faintText() : U.statusColor(pg.status)));
         st.setMaxLines(1);
         row.addView(st);
         wrap.addView(row);
@@ -582,7 +582,7 @@ public class ModelList {
         if (pg != null && pg.status != Model.Key.ST_OK) {
             String detail = PingText.detail(pg);
             if (!detail.isEmpty()) {
-                TextView why = U.tv(act, detail, 9.5f, U.TEXT3);
+                TextView why = U.tv(act, detail, 9.5f, U.faintText());
                 why.setMaxLines(2);
                 why.setEllipsize(TextUtils.TruncateAt.END);
                 why.setPadding(U.dp(act, 8), 0, U.dp(act, 8), U.dp(act, 7));

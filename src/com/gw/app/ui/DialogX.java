@@ -35,7 +35,7 @@ public class DialogX {
         et.setHint(hint);
         et.setText(value == null ? "" : value);
         et.setTextColor(U.TEXT);
-        et.setHintTextColor(U.TEXT3);
+        et.setHintTextColor(U.faintText());
         et.setTextSize(13.5f);
         et.setBackgroundResource(R.drawable.bg_input);
         et.setPadding(U.dp(a, 14), U.dp(a, 13), U.dp(a, 14), U.dp(a, 13));
