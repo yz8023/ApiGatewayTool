@@ -30,6 +30,8 @@ public class Exporter {
         l.add(new Fmt("csv", "CSV 表格", "Excel / 表格整理", "csv"));
         l.add(new Fmt("urlkey", "纯文本 url----key", "一行一个，方便再导入回来", "text"));
         l.add(new Fmt("md", "Markdown 清单", "文档 / 分享", "markdown"));
+        l.add(new Fmt("text-grouped", "纯文本 · 按网关分组", "多网关时按站点头分组", "text"));
+        l.add(new Fmt("md-grouped", "Markdown · 按网关分组", "每个站点一个小节 + 延迟", "markdown"));
         l.add(new Fmt("models", "可用模型清单", "只导出可用模型名", "text"));
         return l;
     }
@@ -94,7 +96,10 @@ public class Exporter {
         return Long.MAX_VALUE - 1;
     }
 
+    /** fmt 支持 "text-grouped" / "md-grouped" 两个按网关分组变体 */
     public static String build(String fmt, List<Row> rows) {
+        if ("text-grouped".equals(fmt)) return groupedText(rows);
+        if ("md-grouped".equals(fmt)) return groupedMarkdown(rows);
         switch (fmt) {
             case "env": return env(rows);
             case "settings": return settings(rows);
@@ -214,6 +219,53 @@ public class Exporter {
         StringBuilder sb = new StringBuilder();
         for (Row r : rows) sb.append(r.url).append("----").append(r.key).append('\n');
         return sb.toString().trim();
+    }
+
+    /** 按网关分组的纯文本（组间空行 + `# 网关名` 头），方便人看 */
+    public static String groupedText(List<Row> rows) {
+        java.util.LinkedHashMap<String, List<Row>> g = new java.util.LinkedHashMap<>();
+        for (Row r : rows) {
+            String key = r.name + "\u0000" + (r.url == null ? "" : r.url);
+            g.computeIfAbsent(key, k -> new ArrayList<>()).add(r);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, List<Row>> e : g.entrySet()) {
+            String[] parts = e.getKey().split("\u0000", -1);
+            if (sb.length() > 0) sb.append('\n');
+            sb.append("# ").append(parts[0]).append(parts.length > 1 && !parts[1].isEmpty()
+                    ? "  (" + parts[1] + ")" : "").append('\n');
+            for (Row r : e.getValue()) sb.append(r.key).append('\n');
+        }
+        return sb.toString().trim();
+    }
+
+    /** 按网关分组的 Markdown 表格：每个网关一个小节 */
+    public static String groupedMarkdown(List<Row> rows) {
+        java.util.LinkedHashMap<String, List<Row>> g = new java.util.LinkedHashMap<>();
+        for (Row r : rows) {
+            String key = r.name + "\u0000" + (r.url == null ? "" : r.url);
+            g.computeIfAbsent(key, k -> new ArrayList<>()).add(r);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, List<Row>> e : g.entrySet()) {
+            String[] parts = e.getKey().split("\u0000", -1);
+            if (sb.length() > 0) sb.append('\n');
+            sb.append("### ").append(parts[0]);
+            if (parts.length > 1 && !parts[1].isEmpty()) sb.append(" · ").append(parts[1]);
+            sb.append('\n').append("| Key | 状态 | 延迟 |\n|---|---|---|\n");
+            for (Row r : e.getValue()) {
+                sb.append("| `").append(shortKey(r.key)).append("` | ").append(st(r.status))
+                  .append(" | ").append(latencyText(r)).append(" |\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String latencyText(Row r) {
+        for (Model.Key k : App.store.keys) {
+            if (k.value != null && k.value.equals(r.key) && k.latency > 0) return k.latency + "ms";
+        }
+        return "—";
     }
 
     public static String markdown(List<Row> rows) {

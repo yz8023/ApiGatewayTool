@@ -3996,31 +3996,8 @@ public class MainActivity extends Activity {
         }
 
         // ================= 展开后：卡内分页，一次只看一块 =================
-        card.addView(accountTabs(a));
-
-        // 展开后仍保留一行最重要的动作，不用来回切页
-        LinearLayout quick = new LinearLayout(this);
-        quick.setOrientation(LinearLayout.HORIZONTAL);
-        quick.setPadding(0, U.dp(this, 10), 0, 0);
-        quick.setWeightSum(2f);
-        TextView sync = U.bold(this, a.stayLoggedIn ? "同步 / 刷新" : "登录并同步", 12f, U.onPrimary());
-        sync.setGravity(Gravity.CENTER);
-        sync.setBackground(U.rr(U.PRIMARY, 10, this));
-        sync.setPadding(0, U.dp(this, 10), 0, U.dp(this, 10));
-        sync.setClickable(true);
-        sync.setOnClickListener(v -> pullOneAccount(a));
-        quick.addView(sync, weightOnly());
-        TextView keysBtn = U.bold(this, "查看密钥", 12f, U.PRIMARY);
-        keysBtn.setGravity(Gravity.CENTER);
-        keysBtn.setBackground(U.rr(U.CARD2, 10, this));
-        keysBtn.setPadding(0, U.dp(this, 10), 0, U.dp(this, 10));
-        keysBtn.setClickable(true);
-        keysBtn.setOnClickListener(v -> {
-            if (pid.isEmpty()) { U.toast(this, "这个账号还没同步过"); return; }
-            AccountKeys.show(this, a);
-        });
-        quick.addView(keysBtn, weightMargin(8));
-        card.addView(quick);
+        // 页签和「同步」按钮并排，省掉原来独立的一整行动作条
+        card.addView(accountTabs(a, pid));
 
         if (a.tab == TAB_ACC_INFO) {
             card.addView(accountInfoBlock(a, pid, kTotal, kOk, kQuota, kUsed));
@@ -4039,14 +4016,37 @@ public class MainActivity extends Activity {
     private static final int TAB_ACC_INFO = 0, TAB_ACC_KEYS = 1, TAB_ACC_STATS = 2, TAB_ACC_CFG = 3;
 
     /** 页签：概览 / 密钥 / 统计 / 设置，点一下就换内容，卡片高度不再失控 */
-    private View accountTabs(final Model.Account a) {
+    private View accountTabs(final Model.Account a, final String pid) {
         String[] names = {"概览", "密钥", "统计", "设置"};
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.HORIZONTAL);
+        outer.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, -2);
+        olp.topMargin = U.dp(this, 10);
+        outer.setLayoutParams(olp);
+
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setBackground(U.rr(U.CARD2, 10, this));
         row.setPadding(U.dp(this, 3), U.dp(this, 3), U.dp(this, 3), U.dp(this, 3));
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-        rlp.topMargin = U.dp(this, 10);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, -2, 1f);
+        row.setLayoutParams(rlp);
+        // 同步按钮：右上角小圆角按钮，不再占一整行
+        TextView syncBtn = U.bold(this, a.stayLoggedIn ? "同步" : "登录", 11f, U.onPrimary());
+        syncBtn.setGravity(Gravity.CENTER);
+        syncBtn.setBackground(U.rr(U.PRIMARY, 9, this));
+        syncBtn.setPadding(U.dp(this, 12), U.dp(this, 8), U.dp(this, 12), U.dp(this, 8));
+        syncBtn.setClickable(true);
+        syncBtn.setOnClickListener(v -> pullOneAccount(a));
+        TextView keyBtn = U.bold(this, "全部密钥", 11f, U.PRIMARY);
+        keyBtn.setGravity(Gravity.CENTER);
+        keyBtn.setBackground(U.rr(U.CARD2, 9, this));
+        keyBtn.setPadding(U.dp(this, 10), U.dp(this, 8), U.dp(this, 10), U.dp(this, 8));
+        keyBtn.setClickable(true);
+        keyBtn.setOnClickListener(v -> {
+            if (pid.isEmpty()) { U.toast(this, "这个账号还没同步过"); return; }
+            AccountKeys.show(this, a);
+        });
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             boolean on = a.tab == i;
@@ -4063,8 +4063,14 @@ public class MainActivity extends Activity {
             });
             row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
         }
-        row.setLayoutParams(rlp);
-        return row;
+        outer.addView(row);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
+        slp.leftMargin = U.dp(this, 8);
+        outer.addView(syncBtn, slp);
+        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(-2, -2);
+        klp.leftMargin = U.dp(this, 6);
+        outer.addView(keyBtn, klp);
+        return outer;
     }
 
     /** 概览页：余额/额度/用量 + 登录方式一句话（不再堆开关） */

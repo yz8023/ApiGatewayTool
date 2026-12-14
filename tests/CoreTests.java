@@ -1048,6 +1048,24 @@ public class CoreTests {
         eq("未测排第三", rows.get(2).key, "k-unk");
         eq("失效排最后", rows.get(3).key, "k-bad");
 
+        // ===== v2.26：按网关分组的导出 =====
+        java.util.List<Exporter.Row> kgr = new java.util.ArrayList<>();
+        Exporter.Row kg1 = new Exporter.Row(); kg1.name = "omnai"; kg1.url = "https://a.example";
+        kg1.key = "sk-aaa"; kg1.status = Model.Key.ST_OK;
+        Exporter.Row kg2 = new Exporter.Row(); kg2.name = "keyruo"; kg2.url = "https://b.example";
+        kg2.key = "sk-bbb"; kg2.status = Model.Key.ST_WARN;
+        Exporter.Row kg3 = new Exporter.Row(); kg3.name = "omnai"; kg3.url = "https://a.example";
+        kg3.key = "sk-ccc"; kg3.status = Model.Key.ST_BAD;
+        kgr.add(kg1); kgr.add(kg2); kgr.add(kg3);
+        String kgt = Exporter.build("text-grouped", kgr);
+        ok("分组文本有站点头", kgt.contains("# omnai"), kgt);
+        ok("分组文本有地址", kgt.contains("https://a.example"), kgt);
+        ok("同一网关的密钥排在一起", kgt.indexOf("sk-aaa") < kgt.indexOf("sk-bbb")
+                && kgt.indexOf("sk-ccc") < kgt.indexOf("sk-bbb"), kgt);
+        String kgm = Exporter.build("md-grouped", kgr);
+        ok("分组 Markdown 每站点一节", kgm.split("### ").length == 3, kgm);
+        ok("分组 Markdown 带状态", kgm.contains("可用") || kgm.contains("受限"), kgm);
+
         com.gw.app.ui.Palette.apply(false, 0);
 
         // 外观设置存档往返
