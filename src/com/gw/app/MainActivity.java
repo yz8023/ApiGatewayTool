@@ -762,6 +762,96 @@ public class MainActivity extends Activity {
         return box;
     }
 
+    /**
+     * 只重测「失败过的」模型：找出最近一次结果是失败的 (网关, 模型) 组合，
+     * 按密钥分组重跑。比整轮全测快得多，失败的多半是限流/抖动，重测经常就好了。
+     */
+    private void retestFailedModels() {
+        if (sweeping) { U.toast(this, "正在测速中，稍等一下"); return; }
+        java.util.Map<String, java.util.List<String>> byKey = new LinkedHashMap<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Model.Ping pg : App.store.pings) {
+            if (pg.status != Model.Key.ST_BAD) continue;
+            if (pg.keyId == null || pg.model == null) continue;
+            if (!seen.add(pg.providerId + "\u0000" + pg.model)) continue;
+            List<String> l = byKey.get(pg.keyId);
+            if (l == null) { l = new ArrayList<>(); byKey.put(pg.keyId, l); }
+            l.add(pg.model);
+        }
+        if (byKey.isEmpty()) { U.toast(this, "没有失败过的模型，很干净"); return; }
+
+        final List<ModelList.Item> targets = new ArrayList<>();
+        for (ModelList.Item it : ModelList.items()) {
+            if (byKey.containsKey(it.key.id)) {
+                targets.add(it);
+                it.key.sweepTotal = byKey.get(it.key.id).size();
+                it.key.sweepDone = 0;
+            }
+        }
+        if (targets.isEmpty()) { U.toast(this, "失败的模型对应的密钥已经不在了"); return; }
+        sweeping = true;
+        sweepTargets = targets.size();
+        sweepIdx = 0;
+        sweepCurrentModel = "";
+        t0 = System.currentTimeMillis();
+        lastSweepTotal = 0;
+        lastSweepMs = 0;
+        lastStructKey = null;
+        render();
+        ui.post(() -> retestNext(targets, byKey, 0, new int[]{0, 0, 0, 0}));
+    }
+
+    private void retestNext(final List<ModelList.Item> targets,
+                            final java.util.Map<String, java.util.List<String>> byKey,
+                            final int index, final int[] agg) {
+        if (index >= targets.size()) {
+            sweeping = false;
+            sweepIdx = 0;
+            sweepTargets = 0;
+            sweepCurrentModel = "";
+            lastSweepMs = Math.max(1, System.currentTimeMillis() - t0);
+            lastSweepTotal = agg[0] + agg[1] + agg[2];
+            lastSweepOk = agg[0];
+            App.saveAsync();
+            lastStructKey = null;
+            render();
+            U.toast(this, "重测完成：可用 " + agg[0] + " · 受限 " + agg[1] + " · 仍失败 " + agg[2]);
+            return;
+        }
+        final ModelList.Item it = targets.get(index);
+        sweepIdx = index;
+        sweepCurrentModel = "";
+        sweepKeyStart = System.currentTimeMillis();
+        final List<String> ms = byKey.get(it.key.id);
+        it.key.sweepTotal = ms.size();
+        it.key.sweepDone = 0;
+        lastStructKey = null;
+        render();
+        Engine.testModels(App.store, it.provider, java.util.Collections.singletonList(it.key), ms,
+                App.store.settings, new Engine.Listener() {
+                    @Override public void onKey(Model.Key key) {}
+                    @Override public void onPing(Model.Ping ping) {
+                        it.key.sweepDone++;
+                        it.key.runningModel = ping.model == null ? "" : ping.model;
+                        sweepCurrentModel = it.key.runningModel;
+                        if (ping.status == Model.Key.ST_OK) agg[0]++;
+                        else if (ping.status == Model.Key.ST_WARN) agg[1]++;
+                        else agg[2]++;
+                        App.saveAsync();
+                        lastStructKey = null;
+                        render();
+                    }
+                    @Override public void onProgress(int d, int t) {}
+                    @Override public void onFinish(Engine.Summary sum) {
+                        it.key.sweepTotal = 0;
+                        it.key.sweepDone = 0;
+                        it.key.runningModel = "";
+                        App.saveAsync();
+                        ui.postDelayed(() -> retestNext(targets, byKey, index + 1, agg), 120);
+                    }
+                });
+    }
+
     /** 上一轮整轮测速的一行战绩文案（没测过就是空的） */
     private String lastSweepText() {
         if (lastSweepTotal == 0) {
@@ -967,10 +1057,17 @@ public class MainActivity extends Activity {
             java.util.Map<String, Integer> hist =
                     com.gw.app.ui.PingText.reasonHistogram(App.store.pings, Model.Key.ST_BAD);
             if (!hist.isEmpty()) {
-                TextView h = U.tv(this, "失败原因：" + com.gw.app.ui.PingText.histogramText(hist),
-                        10.5f, U.BAD);
-                h.setPadding(0, U.dp(this, 3), 0, 0);
-                box.addView(h);
+                LinearLayout hr = U.row(this);
+                hr.setGravity(Gravity.CENTER_VERTICAL);
+                hr.setPadding(0, U.dp(this, 3), 0, 0);
+                hr.addView(U.tv(this, "失败原因：" + com.gw.app.ui.PingText.histogramText(hist),
+                        10.5f, U.BAD), new LinearLayout.LayoutParams(0, -2, 1f));
+                TextView retest = U.bold(this, "只重测失败的", 10.5f, U.PRIMARY);
+                retest.setPadding(U.dp(this, 8), U.dp(this, 3), 0, U.dp(this, 3));
+                retest.setClickable(true);
+                retest.setOnClickListener(v -> retestFailedModels());
+                hr.addView(retest);
+                box.addView(hr);
             }
         }
         return box;
@@ -1073,6 +1170,35 @@ public class MainActivity extends Activity {
 
     /** 测试用：当前待清理的不可用密钥数 */
     public int unusableKeyCountForTest() { return cleanKeyCount(); }
+
+    /** 测试用：网关卡片原因标签文案 */
+    public String reasonTagForTest(String providerId) {
+        Model.Provider p = App.store.provider(providerId);
+        if (p == null) return "";
+        return worstReasonTag(App.store.keysOf(p.id));
+    }
+
+    /** 测试用：有问题的密钥数（非可用） */
+    public int problemKeyCountForTest() {
+        int n = 0;
+        for (Model.Key k : App.store.keys) if (k.status != Model.Key.ST_OK) n++;
+        return n;
+    }
+
+    /** 测试用：只重测失败的模型时会选中几把密钥 */
+    public int retestFailedKeyCountForTest() {
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Model.Ping pg : App.store.pings) {
+            if (pg.status != Model.Key.ST_BAD) continue;
+            if (pg.keyId == null || pg.model == null) continue;
+            if (!seen.add(pg.providerId + "\u0000" + pg.model)) continue;
+            keys.add(pg.keyId);
+        }
+        int n = 0;
+        for (ModelList.Item it : ModelList.items()) if (keys.contains(it.key.id)) n++;
+        return n;
+    }
 
     /** 测试用：模拟「整轮测速进行中」的进度面板 */
     public void setSweepProgressForTest(int idx, int total, String model) {
@@ -1650,6 +1776,22 @@ public class MainActivity extends Activity {
         }
         list.addView(keysBulkBar(), Math.min(insertAt, list.getChildCount()));
         insertAt++;
+        int problemN = 0;
+        for (Model.Key k : App.store.keys) if (k.status != Model.Key.ST_OK) problemN++;
+        if (problemN > 0) {
+            // 只重测有问题的：全量测一轮太慢，绝大多数时候只有几把需要复核
+            LinearLayout q = U.row(this);
+            q.setGravity(Gravity.CENTER_VERTICAL);
+            q.addView(U.tv(this, problemN + " 把密钥没通过或没测过", 11f, U.TEXT3),
+                    new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView again = U.bold(this, "只重测这些", 11f, U.PRIMARY);
+            again.setPadding(U.dp(this, 8), U.dp(this, 4), 0, U.dp(this, 4));
+            again.setClickable(true);
+            again.setOnClickListener(v -> reprobeProblemKeys());
+            q.addView(again);
+            list.addView(q, Math.min(insertAt, list.getChildCount()));
+            insertAt++;
+        }
         for (java.util.Map.Entry<String, List<Model.Provider>> e : groups.entrySet()) {
             List<Model.Provider> ps = new ArrayList<>(e.getValue());
             if (sort == 1) {
@@ -5411,6 +5553,15 @@ public class MainActivity extends Activity {
         TextView statTotal = card.findViewById(R.id.tv_stat_total);
         statTotal.setText("/" + ks.size() + " · " + models(p.id).size() + " 模型");
 
+        // 折叠状态也要知道「为什么不行」：网关级把失败密钥的原因聚合成一句短标签
+        TextView reasonTv = card.findViewById(R.id.tv_reason);
+        String reasonTag = worstReasonTag(ks);
+        if (reasonTv != null) {
+            reasonTv.setText(reasonTag);
+            reasonTv.setTextColor(U.BAD);
+            reasonTv.setVisibility(reasonTag.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+
         ImageView expand = card.findViewById(R.id.btn_expand);
         expand.setImageResource(open ? R.drawable.ic_expand_less : R.drawable.ic_expand_more);
         expand.setImageTintList(android.content.res.ColorStateList.valueOf(open ? U.PRIMARY : U.TEXT2));
@@ -5466,6 +5617,45 @@ public class MainActivity extends Activity {
     }
 
     /* -------- 密钥视图 -------- */
+
+    /**
+     * 网关卡片上的一句原因标签：取失败密钥里出现最多的那个原因（最多两个）。
+     * 例：`密钥无效 ×2 · 超时 ×1`；全部可用时返回空串（不占地方）。
+     */
+    private String worstReasonTag(List<Model.Key> ks) {
+        java.util.Map<String, Integer> count = new java.util.HashMap<>();
+        java.util.List<Model.Ping> pseudo = new ArrayList<>();
+        for (Model.Key k : ks) {
+            if (k.status != Model.Key.ST_BAD && k.status != Model.Key.ST_WARN) continue;
+            Model.Ping pp = new Model.Ping();
+            pp.status = k.status;
+            pp.reason = k.message;
+            pp.http = k.http;
+            pseudo.add(pp);
+        }
+        if (pseudo.isEmpty()) return "";
+        for (Model.Ping pp : pseudo) count.merge(PingText.shortReason(pp), 1, Integer::sum);
+        java.util.List<java.util.Map.Entry<String, Integer>> list = new ArrayList<>(count.entrySet());
+        list.sort((a, b) -> b.getValue() - a.getValue());
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < list.size() && i < 2; i++) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(list.get(i).getKey());
+            if (list.get(i).getValue() > 1) sb.append(" ×").append(list.get(i).getValue());
+        }
+        return sb.toString();
+    }
+
+    /** 只重测「有问题的」密钥：失败 / 受限 / 从未测过，跑得快又直接 */
+    private void reprobeProblemKeys() {
+        List<Model.Key> targets = new ArrayList<>();
+        for (Model.Key k : App.store.keys) {
+            if (k.status == Model.Key.ST_OK) continue;
+            targets.add(k);
+        }
+        if (targets.isEmpty()) { U.toast(this, "全部密钥都是可用状态，没东西要重测"); return; }
+        probeAllKeys(targets, "重测有问题的密钥");
+    }
 
     private void fillKeys(LinearLayout body, final Model.Provider p, List<Model.Key> ks) {
         body.addView(sectionRow("密钥 " + ks.size() + " 个", "添加", v -> addKey(p)));

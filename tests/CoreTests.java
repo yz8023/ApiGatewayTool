@@ -1022,6 +1022,19 @@ public class CoreTests {
         ok("结论含原因分布", sum.contains("原因：密钥无效 3"), sum);
         ok("空分布不炸", com.gw.app.ui.PingText.histogramText(null).isEmpty(), "");
 
+        // ===== v2.24：卡片原因标签的聚合规则 =====
+        // 与 MainActivity.worstReasonTag 同口径：失败/受限原因按数量排序，最多两个，>1 带 ×N
+        java.util.List<Model.Ping> mix = new java.util.ArrayList<>();
+        for (int i = 0; i < 2; i++) { Model.Ping p = new Model.Ping(); p.status = Model.Key.ST_BAD; p.reason = "invalid api key"; mix.add(p); }
+        Model.Ping rl = new Model.Ping(); rl.status = Model.Key.ST_BAD; rl.reason = "rate limit 429"; mix.add(rl);
+        java.util.LinkedHashMap<String, Integer> tag =
+                com.gw.app.ui.PingText.reasonHistogram(mix, Model.Key.ST_BAD);
+        java.util.List<java.util.Map.Entry<String, Integer>> ordered = new java.util.ArrayList<>(tag.entrySet());
+        eq("标签第一项是按数量最多的", ordered.get(0).getKey(), "密钥无效");
+        eq("标签第一项计数=2", String.valueOf(ordered.get(0).getValue()), "2");
+        eq("标签第二项是限流", ordered.get(1).getKey(), "限流");
+        ok("最多只出两个原因", ordered.size() == 2, "" + ordered.size());
+
         com.gw.app.ui.Palette.apply(false, 0);
 
         // 外观设置存档往返

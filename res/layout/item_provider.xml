@@ -96,6 +96,19 @@
             android:padding="9dp" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/tv_reason"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingLeft="62dp"
+        android:paddingRight="14dp"
+        android:paddingBottom="10dp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textSize="10.5sp"
+        android:textColor="@color/error"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/body"
         android:layout_width="match_parent"
