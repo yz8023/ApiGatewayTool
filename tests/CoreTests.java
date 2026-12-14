@@ -1066,6 +1066,17 @@ public class CoreTests {
         ok("分组 Markdown 每站点一节", kgm.split("### ").length == 3, kgm);
         ok("分组 Markdown 带状态", kgm.contains("可用") || kgm.contains("受限"), kgm);
 
+        // ===== v2.28：帮助页覆盖新功能 =====
+        String helpDoc = com.gw.app.HelpText.SECTIONS.length + "";
+        ok("帮助分成七节", com.gw.app.HelpText.SECTIONS.length == 7, helpDoc);
+        String all = com.gw.app.HelpText.all();
+        ok("帮助讲了先测再清", all.contains("先测再清"), "");
+        ok("帮助讲了长按", all.contains("长按"), "");
+        ok("帮助讲了按测速排序", all.contains("按测速排序"), "");
+        ok("帮助讲了备份恢复", all.contains("整份备份"), "");
+        ok("帮助讲了备份/清理只影响本机",
+                all.contains("不会动站点") || all.contains("只删本机") || all.contains("本机记录"), "");
+
         com.gw.app.ui.Palette.apply(false, 0);
 
         // 外观设置存档往返

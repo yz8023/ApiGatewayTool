@@ -1171,6 +1171,24 @@ public class MainActivity extends Activity {
     /** 测试用：当前待清理的不可用密钥数 */
     public int unusableKeyCountForTest() { return cleanKeyCount(); }
 
+    /** 测试用：首次引导卡是否存在 */
+    public boolean firstRunVisibleForTest() { return firstRunCard() != null; }
+
+    /** 测试用：搜索框计数文案 */
+    public String searchCountForTest() {
+        int total = 0, shown = 0;
+        for (Model.Provider p : App.store.providers) {
+            if (!isManualProvider(p)) continue;
+            total++;
+            if (matchesFilter(p) && providerMatchesQuery(p, keyQuery)) shown++;
+        }
+        if (total == 0) return "";
+        return shown == total ? ("共 " + total) : (shown + "/" + total);
+    }
+
+    /** 测试用：打开帮助面板 */
+    public void showHelpForTest() { showHelp(); }
+
     /** 测试用：打开账号卡长按面板（第一个账号） */
     public void openAccountQuickForTest() {
         if (App.store.accounts.isEmpty()) return;
@@ -1813,12 +1831,18 @@ public class MainActivity extends Activity {
         int shown = 0;
         list.addView(keysSearchBar(), Math.min(insertAt, list.getChildCount()));
         insertAt++;
+        View firstRun = firstRunCard();
+        if (firstRun != null && !keyPickMode) {
+            list.addView(firstRun, Math.min(insertAt, list.getChildCount()));
+            insertAt++;
+        }
+        final boolean guided = firstRun != null;
         if (cleanKeyCount() > 0 && !keyPickMode) {
             // 同样要插在 insertAt 处并让位，否则会被尾部清理当成残留删掉
             list.addView(cleanBanner(), Math.min(insertAt, list.getChildCount()));
             insertAt++;
         }
-        View smart = smartBar();
+        View smart = guided ? null : smartBar();
         if (smart != null) {
             list.addView(smart, Math.min(insertAt, list.getChildCount()));
             insertAt++;
@@ -1827,7 +1851,7 @@ public class MainActivity extends Activity {
         insertAt++;
         int problemN = 0;
         for (Model.Key k : App.store.keys) if (k.status != Model.Key.ST_OK) problemN++;
-        if (problemN > 0) {
+        if (problemN > 0 && !guided) {
             // 只重测有问题的：全量测一轮太慢，绝大多数时候只有几把需要复核
             LinearLayout q = U.row(this);
             q.setGravity(Gravity.CENTER_VERTICAL);
@@ -1927,7 +1951,18 @@ public class MainActivity extends Activity {
         elp.leftMargin = U.dp(this, 6);
         row.addView(ed, elp);
 
-        final TextView count = U.tv(this, "", 10.5f, U.PRIMARY);
+        // 命中统计：让用户知道「是不是还有网关被筛掉了」
+        int totalP = 0, shownP = 0;
+        for (Model.Provider p : App.store.providers) {
+            if (!isManualProvider(p)) continue;
+            totalP++;
+            if (matchesFilter(p) && providerMatchesQuery(p, keyQuery)) shownP++;
+        }
+        String cnt = totalP == 0 ? "" : (shownP == totalP ? ("共 " + totalP)
+                : (shownP + "/" + totalP));
+        final TextView count = U.tv(this, cnt, 10.5f,
+                shownP == totalP ? U.TEXT3 : U.PRIMARY);
+        count.setPadding(0, 0, U.dp(this, 4), 0);
         row.addView(count);
         final TextView clear = U.tv(this, "\u2715", 13f, U.TEXT3);
         clear.setPadding(U.dp(this, 8), U.dp(this, 2), U.dp(this, 4), U.dp(this, 2));
@@ -2927,6 +2962,66 @@ public class MainActivity extends Activity {
      * 首屏智能提示条：一句结论 + 一个能立刻执行的按钮。
      * 没有需要提醒的事就返回 null（不占地方）。
      */
+    /**
+     * 首次上手引导：有密钥、但一把都还没测过时，给一条三步路径。
+     * 用户第一次打开 App 最常见的问题不是「功能在哪」，而是「我该先做什么」。
+     */
+    private View firstRunCard() {
+        int total = 0, tested = 0;
+        for (Model.Key k : App.store.keys) {
+            total++;
+            if (k.status != Model.Key.ST_UNKNOWN) tested++;
+        }
+        if (total == 0 || tested > 0) return null;
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(U.rr(U.CARD, 12, this));
+        box.setPadding(U.dp(this, 14), U.dp(this, 12), U.dp(this, 14), U.dp(this, 12));
+
+        LinearLayout h = U.row(this);
+        h.setGravity(Gravity.CENTER_VERTICAL);
+        h.addView(U.bold(this, "先做这三步就能用起来", 12.5f, U.TEXT),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        h.addView(U.chip(this, "第一次使用", U.PRIMARY, U.ACCENT2));
+        box.addView(h);
+
+        String[][] steps = {
+                {"1", "测一遍", "看看到底哪几把能直接用（只探活，不烧额度）", "一键测速"},
+                {"2", "清掉失效的", "测完自动告诉你几把不可用，确认后一键清理", "先测再清"},
+                {"3", "导出能用的", "选一个客户端格式，复制粘贴即可", "去导出"},
+        };
+        for (String[] st : steps) {
+            LinearLayout row = U.row(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, U.dp(this, 9), 0, 0);
+            TextView num = U.bold(this, st[0], 11f, U.onPrimary());
+            num.setGravity(Gravity.CENTER);
+            num.setBackground(U.rr(U.PRIMARY, 9, this));
+            row.addView(num, new LinearLayout.LayoutParams(U.dp(this, 20), U.dp(this, 20)));
+            LinearLayout mid = U.col(this);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, -2, 1f);
+            mlp.leftMargin = U.dp(this, 10);
+            mid.addView(U.bold(this, st[1], 12f, U.TEXT));
+            mid.addView(U.tv(this, st[2], 10.5f, U.TEXT3));
+            row.addView(mid, mlp);
+            TextView go = U.tv(this, st[3] + " ›", 11f, U.PRIMARY);
+            go.setClickable(true);
+            final int idx = Integer.parseInt(st[0]);
+            go.setOnClickListener(v -> {
+                if (idx == 1) probeAll(false);
+                else if (idx == 2) cleanUnusableKeys();
+                else setPage(PAGE_EXPORT);
+            });
+            row.addView(go);
+            box.addView(row);
+        }
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.bottomMargin = U.dp(this, 10);
+        box.setLayoutParams(blp);
+        return box;
+    }
+
     private View smartBar() {
         List<com.gw.app.ui.GovLogic.Tip> tips = GovView.tips();
         if (tips.isEmpty()) return null;
@@ -6821,27 +6916,16 @@ public class MainActivity extends Activity {
     /* ================== 设置 / 指南 ================== */
 
     private void showHelp() {
-        String[][] secs = {
-                {"一、导入", "点右下角「导入」自动读剪贴板，粘贴任意内容；长按「导入」从手机选文件；"
-                        + "其它 app 里选中文本也可以直接分享过来。指向同一个域名的密钥会自动归到一组，"
-                        + "已存在的网关会追加密钥而不是重复创建。"},
-                {"二、检测", "分组标题右侧「全测」只测某一组；密钥行的闪电按钮可单独重测。"
-                        + "绿=可用，黄=受限（限流/额度/协议不同），红=失效。会自动适配 chat / responses / anthropic 协议。"},
-                {"三、视图", "「密钥」页顶部分段切换密钥 / 模型；筛选 chip 过滤状态；"
-                        + "顶栏眼睛图标切换密钥明文 / 打码；排序图标循环切换可用率 / 延迟 / 名称。"},
-                {"四、导出", "底部「导出」页：选网关、勾选只要可用的，11 种格式分组排好，点一下就能复制，"
-                        + "也可以存成文件，直接粘到 Claude Code / Codex / 各个脚本里。"}
-        };
         LinearLayout box = U.col(this);
-        for (String[] sc : secs) {
+        for (String[] sc : HelpText.SECTIONS) {
             box.addView(U.bold(this, sc[0], 13.5f, U.TEXT), U.lpm(this, -1, -2, 14));
             TextView body = U.tv(this, sc[1], 12.5f, U.TEXT2);
             body.setLineSpacing(U.dp(this, 4), 1f);
             box.addView(body, U.lpm(this, -1, -2, 5));
         }
         M3.Sheet.build(this).title("使用指南")
-                .subtitle("4 步上手 · 全部数据只存在本机")
-                .body(box)
+                .subtitle(HelpText.SECTIONS.length + " 节 · 全部数据只存在本机")
+                .scrollBody(box)
                 .actions("开始用", null, null, null)
                 .show();
     }
