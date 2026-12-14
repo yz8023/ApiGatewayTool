@@ -1077,6 +1077,13 @@ public class CoreTests {
         ok("帮助讲了备份/清理只影响本机",
                 all.contains("不会动站点") || all.contains("只删本机") || all.contains("本机记录"), "");
 
+        // ===== v2.29：帮助覆盖排序弹层与拉取结果 =====
+        ok("帮助讲了排序弹层（不再是循环切换）", all.contains("排序图标打开弹层"), "");
+        ok("帮助讲了搜索命中计数", all.contains("命中/总数"), "");
+        ok("帮助讲了拉取结果清单", all.contains("逐账号结果清单"), "");
+        ok("帮助讲了登录态过期怎么修", all.contains("登录态过期"), "");
+        ok("帮助不再写「循环切换排序」", !all.contains("排序图标循环切换"), "");
+
         com.gw.app.ui.Palette.apply(false, 0);
 
         // 外观设置存档往返

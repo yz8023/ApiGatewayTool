@@ -224,20 +224,14 @@ public class MainActivity extends Activity {
             chips[i].setOnClickListener(v -> setFilter(idx));
         }
 
-        findViewById(R.id.fab).setOnClickListener(v -> {
-            if (page == PAGE_ACCOUNTS) { addAccountInline(); return; }
-            ImportSheet.show(this, readClipboard(), (p, k) -> {
-                    render();
-                    if (App.store.settings.autoProbeOnImport) probeAll(false);
-                });
-        });
+        findViewById(R.id.fab).setOnClickListener(v -> openImport());
         findViewById(R.id.fab).setOnLongClickListener(v -> { openFilePicker(); return true; });
 
 
         findViewById(R.id.btn_help).setOnClickListener(v -> showHelp());
         findViewById(R.id.btn_more).setOnClickListener(v -> showOverflow());
         findViewById(R.id.btn_stop).setOnClickListener(v -> { if (busy) Engine.cancel(); });
-        findViewById(R.id.btn_sort).setOnClickListener(v -> cycleSort());
+        findViewById(R.id.btn_sort).setOnClickListener(v -> sortSheet());
 
         btnReveal.setOnClickListener(v -> {
             reveal = !reveal;
@@ -350,10 +344,54 @@ public class MainActivity extends Activity {
         render();
     }
 
+    /** 打开导入面板（账号页的浮动按钮是「加账号」，其它页是导入密钥） */
+    private void openImport() {
+        if (page == PAGE_ACCOUNTS) { addAccountInline(); return; }
+        ImportSheet.show(this, readClipboard(), (p, k) -> {
+            render();
+            if (App.store.settings.autoProbeOnImport) probeAll(false);
+        });
+    }
+
+    /** 引导卡「去导入」用：不依赖当前页，直接开导入面板 */
+    private void openClipboardImport() { openImport(); }
+
     private void cycleSort() {
         sort = (sort + 1) % SORT_NAMES.length;
         U.toast(this, SORT_NAMES[sort]);
         render();
+    }
+
+    /** 排序：弹层直选（比「点一下切一个、点五下才回到原位」直观） */
+    private void sortSheet() {
+        LinearLayout body = U.col(this);
+        body.setPadding(U.dp(this, 12), U.dp(this, 4), U.dp(this, 12), U.dp(this, 8));
+        String[] hints = {"可用率高的在前", "测速延迟低的在前", "按网关名字母序",
+                "剩余额度多的在前", "密钥多的网关在前"};
+        for (int i = 0; i < SORT_NAMES.length; i++) {
+            final int idx = i;
+            boolean on = sort == i;
+            LinearLayout row = U.row(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(U.rr(on ? U.ACCENT2 : 0x00000000, 10, this));
+            row.setPadding(U.dp(this, 12), U.dp(this, 11), U.dp(this, 12), U.dp(this, 11));
+            row.setClickable(true);
+            LinearLayout mid = U.col(this);
+            mid.addView(U.bold(this, SORT_NAMES[i], 12.5f, on ? U.PRIMARY : U.TEXT));
+            mid.addView(U.tv(this, hints[i], 10.5f, U.TEXT3));
+            row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (on) row.addView(U.bold(this, "\u2713", 13f, U.PRIMARY));
+            row.setOnClickListener(v -> {
+                sort = idx;
+                M3.LastDialog.dismissAll();
+                U.toast(this, SORT_NAMES[idx]);
+                lastStructKey = null;
+                render();
+            });
+            body.addView(row, U.lpm(this, -1, -2, 3));
+        }
+        M3.Sheet.build(this).title("排序方式").subtitle("当前：" + SORT_NAMES[sort])
+                .scrollBody(body).actions(null, null, "关闭", null).show();
     }
 
     private String readClipboard() {
@@ -1170,6 +1208,24 @@ public class MainActivity extends Activity {
 
     /** 测试用：当前待清理的不可用密钥数 */
     public int unusableKeyCountForTest() { return cleanKeyCount(); }
+
+    /** 测试用：打开排序弹层 */
+    public void openSortSheetForTest() { sortSheet(); }
+
+    /** 测试用：当前排序下标 */
+    public int sortIndexForTest() { return sort; }
+
+    /** 测试用：设置排序下标 */
+    public void setSortForTest(int s) { sort = s; lastStructKey = null; render(); }
+
+    /** 测试用：模拟一次拉取结果清单 */
+    public void showPullResultsForTest(int ok, int fail) {
+        List<String[]> rs = new ArrayList<>();
+        for (int i = 0; i < ok; i++) rs.add(new String[]{"账号" + (i + 1) + "@site.com", "1", ""});
+        for (int i = 0; i < fail; i++) rs.add(new String[]{"失败号" + (i + 1) + "@site.com", "0",
+                "invalid email or password"});
+        showPullResults(rs, false, ok, fail);
+    }
 
     /** 测试用：首次引导卡是否存在 */
     public boolean firstRunVisibleForTest() { return firstRunCard() != null; }
@@ -2981,15 +3037,16 @@ public class MainActivity extends Activity {
 
         LinearLayout h = U.row(this);
         h.setGravity(Gravity.CENTER_VERTICAL);
-        h.addView(U.bold(this, "先做这三步就能用起来", 12.5f, U.TEXT),
+        h.addView(U.bold(this, "按这四步就能用起来", 12.5f, U.TEXT),
                 new LinearLayout.LayoutParams(0, -2, 1f));
         h.addView(U.chip(this, "第一次使用", U.PRIMARY, U.ACCENT2));
         box.addView(h);
 
         String[][] steps = {
-                {"1", "测一遍", "看看到底哪几把能直接用（只探活，不烧额度）", "一键测速"},
-                {"2", "清掉失效的", "测完自动告诉你几把不可用，确认后一键清理", "先测再清"},
-                {"3", "导出能用的", "选一个客户端格式，复制粘贴即可", "去导出"},
+                {"1", "确认密钥在不在", "点右下角「导入」粘贴或选文件，同域名的会自动归组", "去导入"},
+                {"2", "测一遍", "看看到底哪几把能直接用（只探活，不烧额度）", "一键测速"},
+                {"3", "清掉失效的", "测完自动告诉你几把不可用，确认后一键清理", "先测再清"},
+                {"4", "导出能用的", "选一个客户端格式，复制粘贴即可", "去导出"},
         };
         for (String[] st : steps) {
             LinearLayout row = U.row(this);
@@ -3009,8 +3066,9 @@ public class MainActivity extends Activity {
             go.setClickable(true);
             final int idx = Integer.parseInt(st[0]);
             go.setOnClickListener(v -> {
-                if (idx == 1) probeAll(false);
-                else if (idx == 2) cleanUnusableKeys();
+                if (idx == 1) openClipboardImport();
+                else if (idx == 2) probeAll(false);
+                else if (idx == 3) cleanUnusableKeys();
                 else setPage(PAGE_EXPORT);
             });
             row.addView(go);
@@ -3520,24 +3578,30 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             int ok = 0, fail = 0;
             StringBuilder errs = new StringBuilder();
+            // 逐账号结果，最后一次性给出清单（一句 toast 看不出是谁失败）
+            final List<String[]> results = new ArrayList<>();
             for (int i = 0; i < n; i++) {
                 Model.Account a = App.store.accounts.get(i);
                 try {
                     boolean got;
+                    String why = "";
                     if (lightOnly) {
                         got = SiteSync.fetchBalance(a);
                         if (got) App.store.recordBalance(a);
+                        else why = "余额没取到（登录态可能过期）";
                     } else {
                         SiteSync.Result r = SiteSync.sync(App.store, a);
                         got = r != null && r.ok;
-                        if (!got && r != null && r.error != null) {
-                            errs.append(a.label()).append("：").append(r.error).append('\n');
-                        }
+                        if (!got) why = r == null ? "没有返回结果" : (r.error == null ? "同步失败" : r.error);
+                        if (!got) errs.append(a.label()).append("：").append(why).append('\n');
                     }
                     if (got) ok++; else fail++;
+                    results.add(new String[]{a.label(), got ? "1" : "0", why});
                 } catch (Exception e) {
                     fail++;
-                    errs.append(a.label()).append("：").append(e.getMessage()).append('\n');
+                    String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                    errs.append(a.label()).append("：").append(msg).append('\n');
+                    results.add(new String[]{a.label(), "0", msg});
                 }
                 App.saveAsync();
                 final int done = i + 1;
@@ -3556,8 +3620,7 @@ public class MainActivity extends Activity {
                 pullAllBusy = false;
                 lastStructKey = null;
                 render();
-                U.toast(this, "拉取完成：成功 " + fok + (ffail > 0 ? " · 失败 " + ffail : ""));
-                if (ffail > 0 && !ferr.isEmpty()) showPullErrors(ferr);
+                showPullResults(results, lightOnly, fok, ffail);
             });
         }, "pull-all").start();
     }
@@ -3583,6 +3646,42 @@ public class MainActivity extends Activity {
     }
 
     /** 拉取失败原因（哪些账号没取到） */
+    /**
+     * 拉取结果清单：每个账号一行「✓ 成功 / ✗ 原因」。
+     * 比一句「成功 2 · 失败 1」有用得多——能直接看出是哪个号、为什么。
+     */
+    private void showPullResults(List<String[]> results, boolean lightOnly, int ok, int fail) {
+        LinearLayout body = U.col(this);
+        body.setPadding(U.dp(this, 14), U.dp(this, 2), U.dp(this, 14), U.dp(this, 6));
+        body.addView(U.tv(this, (lightOnly ? "只拉余额/额度" : "含密钥与统计")
+                + " · 成功 " + ok + " / 共 " + results.size(), 11f,
+                fail == 0 ? U.OK : U.WARN), U.lpm(this, -1, -2, 6));
+        for (String[] r : results) {
+            boolean good = "1".equals(r[1]);
+            LinearLayout row = U.row(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, U.dp(this, 7), 0, U.dp(this, 7));
+            row.addView(U.tv(this, good ? "\u2713" : "\u2715", 12f, good ? U.OK : U.BAD));
+            LinearLayout mid = U.col(this);
+            mid.addView(U.tv(this, r[0], 12f, U.TEXT));
+            if (!good && r[2] != null && !r[2].isEmpty())
+                mid.addView(U.tv(this, shortText(r[2], 46), 10.5f, U.BAD));
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, -2, 1f);
+            mlp.leftMargin = U.dp(this, 9);
+            row.addView(mid, mlp);
+            body.addView(row);
+        }
+        if (fail > 0) {
+            body.addView(U.tv(this, "失败的账号多半是登录态过期：展开账号 → 「设置」页签 → 保存并同步，重新登录即可。",
+                    10.5f, U.TEXT3), U.lpm(this, -1, -2, 8));
+        }
+        M3.Sheet sh = M3.Sheet.build(this).title(fail == 0 ? "全部拉取成功" : "拉取结果")
+                .subtitle(fail == 0 ? "数据已更新" : (fail + " 个账号没成功"))
+                .scrollBody(body);
+        sh.actions("知道了", sh::dismiss, null, null);
+        sh.show();
+    }
+
     private void showPullErrors(String errs) {
         TextView tv = U.tv(this, errs, 11f, U.TEXT2);
         tv.setLineSpacing(U.dp(this, 2), 1f);
