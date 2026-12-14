@@ -980,6 +980,23 @@ public class CoreTests {
         Model.Account saBack = Model.Account.from(sa.toJson());
         ok("常驻开关能存档", !saBack.stayLoggedIn, "");
         eq("refresh_token 能存档", saBack.refreshToken, "rt-123");
+
+        // ===== v2.21：余额变动 =====
+        Model.Account ba = new Model.Account("b1", "https://b.example", "b@x.com");
+        App.store.accounts.add(ba);
+        ba.balance = 10.0; ba.balAt = System.currentTimeMillis();
+        App.store.recordBalance(ba);
+        // 强制让两条快照的时间错开（5 分钟内同值不重复记，不同值会记）
+        ba.balance = 8.5; ba.balAt = System.currentTimeMillis();
+        App.store.recordBalance(ba);
+        double[] d = com.gw.app.ui.GovLogic.balanceDelta("b1");
+        ok("有两条快照就能算出变动", d != null, "");
+        if (d != null) {
+            ok("变动是 -1.5", Math.abs(d[0] + 1.5) < 0.001, "" + d[0]);
+            eq("下降显示箭头", com.gw.app.ui.GovLogic.deltaText(d), "↓ 1.50");
+        }
+        ok("没有快照时不算变动", com.gw.app.ui.GovLogic.balanceDelta("nope") == null, "");
+
         com.gw.app.ui.Palette.apply(false, 0);
 
         // 外观设置存档往返

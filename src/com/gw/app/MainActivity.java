@@ -607,6 +607,10 @@ public class MainActivity extends Activity {
     /** 密钥页批量模式：勾选的密钥 id */
     public final java.util.LinkedHashSet<String> keyPick = new java.util.LinkedHashSet<>();
     private boolean keyPickMode = false;  // 是否进入批量模式
+    /** 密钥页搜索词（空 = 不筛选） */
+    public String keyQuery = "";
+    /** 导出页的「只导这些密钥」范围（空 = 按网关 + 可用筛选） */
+    public final java.util.LinkedHashSet<String> exportPick = new java.util.LinkedHashSet<>();
     /** 账号页：被折叠起来的站点（记住折叠状态，账号多时不至于翻很久） */
     public final java.util.LinkedHashSet<String> foldedSites = new java.util.LinkedHashSet<>();
 
@@ -891,6 +895,39 @@ public class MainActivity extends Activity {
                         ui.postDelayed(() -> sweepNext(targets, index + 1, agg), 150);
                     }
                 });
+    }
+
+    /** 测试用：设置密钥页搜索词 */
+    public void searchKeysForTest(String q) { keyQuery = q == null ? "" : q; lastStructKey = null; render(); }
+
+    /** 测试用：指定导出范围 */
+    public void pickExportForTest(String[] ids) {
+        exportPick.clear();
+        for (String id : ids) exportPick.add(id);
+        lastStructKey = null;
+        render();
+    }
+
+    /** 测试用：打开「指定要导出的密钥」面板 */
+    public void openExportScopeForTest() { exportScopeSheet(); }
+
+    /** 测试用：清空导出范围 */
+    public void clearExportPickForTest() { exportPick.clear(); lastStructKey = null; render(); }
+
+    /** 测试用：直接生成导出内容（走和界面同一套筛选） */
+    public String exportBodyForTest(String fmt) {
+        List<Model.Provider> ps = new ArrayList<>(App.store.providers);
+        java.util.HashSet<String> pickedValues = new java.util.HashSet<>();
+        for (String id : exportPick) {
+            Model.Key k = App.store.key(id);
+            if (k != null) pickedValues.add(k.value);
+        }
+        List<Exporter.Row> rows = new ArrayList<>();
+        for (Exporter.Row r0 : Exporter.rows(ps, App.store.keys, false, true)) {
+            if (!exportPick.isEmpty() && !pickedValues.contains(r0.key)) continue;
+            rows.add(r0);
+        }
+        return Exporter.build(fmt, rows);
     }
 
     /** 测试用：进入密钥批量勾选模式 */
@@ -1314,6 +1351,8 @@ public class MainActivity extends Activity {
         }
 
         int shown = 0;
+        list.addView(keysSearchBar(), Math.min(insertAt, list.getChildCount()));
+        insertAt++;
         View smart = smartBar();
         if (smart != null) {
             list.addView(smart, Math.min(insertAt, list.getChildCount()));
@@ -1337,8 +1376,9 @@ public class MainActivity extends Activity {
             }
 
             List<Model.Provider> visible = new ArrayList<>();
-            for (Model.Provider p : ps) if (matchesFilter(p)) visible.add(p);
-            if (visible.isEmpty() && filter != 0) continue;
+            for (Model.Provider p : ps)
+                if (matchesFilter(p) && providerMatchesQuery(p, keyQuery)) visible.add(p);
+            if (visible.isEmpty() && (filter != 0 || !keyQuery.isEmpty())) continue;
 
             if (groups.size() > 1) {
                 View h = inf.inflate(R.layout.item_header, list, false);
@@ -1363,9 +1403,13 @@ public class MainActivity extends Activity {
 
         if (shown == 0) {
             View h = inf.inflate(R.layout.item_header, list, false);
-            ((TextView) h.findViewById(R.id.tv_header)).setText("没有符合筛选条件的网关");
+            ((TextView) h.findViewById(R.id.tv_header)).setText(
+                    keyQuery.isEmpty() ? ("—— 没有符合筛选条件的网关 ——")
+                            : ("—— 没有匹配「" + keyQuery + "」的网关 ——"));
             h.findViewById(R.id.tv_action).setVisibility(View.GONE);
-            list.addView(h);
+            // 必须插在 insertAt 处：后面那段「清掉本轮没出现的旧卡片」会把尾部当残留删掉
+            list.addView(h, Math.min(insertAt, list.getChildCount()));
+            insertAt++;
         }
 
         // insertAt 之后的都是本轮没出现的旧卡片（被筛选或已删除）：移出树，缓存保留
@@ -1375,6 +1419,72 @@ public class MainActivity extends Activity {
         View footer = inf.inflate(R.layout.item_footer, list, false);
         footer.findViewById(R.id.btn_add_provider).setOnClickListener(v -> editProvider(null));
         list.addView(footer);
+    }
+
+    /**
+     * 密钥页搜索条：按网关名 / 地址 / 备注 / 密钥片段筛网关卡片。
+     * 输入是即时的，命中的网关卡片显示，没命中的整张隐藏。
+     */
+    private View keysSearchBar() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(U.rr(U.CARD, 12, this));
+        box.setPadding(U.dp(this, 12), U.dp(this, 8), U.dp(this, 12), U.dp(this, 8));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(U.tv(this, "\u2315", 15f, U.TEXT3));
+
+        final EditText ed = DialogX.field(this, "搜索网关 / 地址 / 备注 / 密钥片段", keyQuery, false);
+        ed.setSingleLine(true);
+        ed.setTextSize(12.5f);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, -2, 1f);
+        elp.leftMargin = U.dp(this, 6);
+        row.addView(ed, elp);
+
+        final TextView count = U.tv(this, "", 10.5f, U.PRIMARY);
+        row.addView(count);
+        final TextView clear = U.tv(this, "\u2715", 13f, U.TEXT3);
+        clear.setPadding(U.dp(this, 8), U.dp(this, 2), U.dp(this, 4), U.dp(this, 2));
+        clear.setVisibility(keyQuery.isEmpty() ? View.GONE : View.VISIBLE);
+        clear.setOnClickListener(v -> {
+            ed.setText("");
+            keyQuery = "";
+            lastStructKey = null;
+            render();
+        });
+        row.addView(clear);
+        box.addView(row);
+
+        // 实时过滤：只在文字变化时重绘列表（输入框本身不重建，焦点不丢）
+        ed.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(android.text.Editable s) {
+                String q = s == null ? "" : s.toString().trim();
+                if (q.equals(keyQuery)) return;
+                keyQuery = q;
+                clear.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
+                lastStructKey = null;
+                render();
+            }
+        });
+        return box;
+    }
+
+    /** 密钥页搜索：网关名 / 地址 / 任意密钥的备注或片段命中即算 */
+    private boolean providerMatchesQuery(Model.Provider p, String q) {
+        if (q == null || q.isEmpty()) return true;
+        String s = q.toLowerCase(java.util.Locale.ROOT);
+        if (p.name != null && p.name.toLowerCase(java.util.Locale.ROOT).contains(s)) return true;
+        if (p.url != null && p.url.toLowerCase(java.util.Locale.ROOT).contains(s)) return true;
+        for (Model.Key k : App.store.keysOf(p.id)) {
+            if (k.note != null && k.note.toLowerCase(java.util.Locale.ROOT).contains(s)) return true;
+            if (k.value != null && k.value.toLowerCase(java.util.Locale.ROOT).contains(s)) return true;
+            if (k.groupName != null && k.groupName.toLowerCase(java.util.Locale.ROOT).contains(s)) return true;
+        }
+        return false;
     }
 
     /**
@@ -1800,6 +1910,47 @@ public class MainActivity extends Activity {
         }
         list.addView(card, U.lpm(this, -1, -2, 4));
 
+        // ---------- 导出范围：默认按上面的网关，也可以只导指定几把 ----------
+        LinearLayout scope = U.group(this);
+        scope.setBackgroundResource(R.drawable.bg_card);
+        scope.setPadding(U.dp(this, 16), U.dp(this, 13), U.dp(this, 16), U.dp(this, 13));
+        LinearLayout sh2 = U.row(this);
+        sh2.setGravity(Gravity.CENTER_VERTICAL);
+        sh2.addView(U.bold(this, "导出范围", 13, U.TEXT), U.lp(0, -2, 1f));
+        sh2.addView(U.chip(this, exportPick.isEmpty() ? "全部（按上面勾选）" : "指定 " + exportPick.size() + " 把",
+                exportPick.isEmpty() ? U.TEXT3 : U.PRIMARY,
+                exportPick.isEmpty() ? U.CARD2 : U.ACCENT2));
+        scope.addView(sh2);
+        scope.addView(U.tv(this, exportPick.isEmpty()
+                        ? "现在会导出上面勾选网关里的密钥；想只导特定几把，点下面指定。"
+                        : "只导出你指定的 " + exportPick.size() + " 把密钥，其余忽略。",
+                11f, U.TEXT3), U.lpm(this, -1, -2, 5));
+        LinearLayout srow = U.row(this);
+        srow.setWeightSum(2f);
+        TextView pickBtn = U.bold(this, "指定要导出的密钥", 12f, U.PRIMARY);
+        pickBtn.setGravity(Gravity.CENTER);
+        pickBtn.setBackground(U.rr(U.CARD2, 10, this));
+        pickBtn.setPadding(0, U.dp(this, 10), 0, U.dp(this, 10));
+        pickBtn.setClickable(true);
+        pickBtn.setOnClickListener(v -> exportScopeSheet());
+        srow.addView(pickBtn, new LinearLayout.LayoutParams(0, -2, 1.3f));
+        TextView reset = U.tv(this, "恢复为全部", 12f, U.TEXT3);
+        reset.setGravity(Gravity.CENTER);
+        reset.setBackground(U.rr(U.CARD2, 10, this));
+        reset.setPadding(0, U.dp(this, 10), 0, U.dp(this, 10));
+        reset.setClickable(true);
+        reset.setOnClickListener(v -> {
+            exportPick.clear();
+            lastStructKey = null;
+            render();
+            U.toast(this, "已恢复为按网关勾选导出");
+        });
+        LinearLayout.LayoutParams rlp2 = new LinearLayout.LayoutParams(0, -2, 1f);
+        rlp2.leftMargin = U.dp(this, 8);
+        srow.addView(reset, rlp2);
+        scope.addView(srow, U.lpm(this, -1, -2, 10));
+        list.addView(scope, U.lpm(this, -1, -2, 8));
+
         list.addView(U.section(this, "导出格式 · 点一下即复制"), hpad(4, 22, 4, 0));
 
         for (final Exporter.Fmt f : Exporter.formats()) {
@@ -1830,12 +1981,123 @@ public class MainActivity extends Activity {
                 11.5f, U.TEXT3), hpad(2, 12, 2, 0));
     }
 
+    /** 选择「只导出这几把密钥」：一个可勾选清单，带全选可用 / 清空 */
+    private void exportScopeSheet() {
+        M3.Sheet sh = M3.Sheet.build(this).title("指定要导出的密钥")
+                .subtitle("勾上的才会进导出结果");
+        LinearLayout body = U.col(this);
+        body.setPadding(U.dp(this, 16), U.dp(this, 4), U.dp(this, 16), U.dp(this, 8));
+
+        LinearLayout ops = U.row(this);
+        TextView allOk = U.tv(this, "全选可用", 11.5f, U.PRIMARY);
+        allOk.setGravity(Gravity.CENTER);
+        allOk.setBackground(U.rr(U.CARD2, 9, this));
+        allOk.setPadding(0, U.dp(this, 8), 0, U.dp(this, 8));
+        allOk.setClickable(true);
+        ops.addView(allOk, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView clear = U.tv(this, "清空", 11.5f, U.TEXT3);
+        clear.setGravity(Gravity.CENTER);
+        clear.setBackground(U.rr(U.CARD2, 9, this));
+        clear.setPadding(0, U.dp(this, 8), 0, U.dp(this, 8));
+        clear.setClickable(true);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1f);
+        clp.leftMargin = U.dp(this, 8);
+        ops.addView(clear, clp);
+        body.addView(ops, U.lpm(this, -1, -2, 6));
+
+        final java.util.List<TextView> boxes = new ArrayList<>();
+        final java.util.List<Model.Key> allKeys = new ArrayList<>();
+        for (Model.Provider p : App.store.providers) {
+            List<Model.Key> ks = App.store.keysOf(p.id);
+            if (ks.isEmpty()) continue;
+            body.addView(U.tv(this, p.name, 10.5f, U.TEXT3), U.lpm(this, -1, -2, 10));
+            for (final Model.Key k : ks) {
+                allKeys.add(k);
+                final boolean on0 = exportPick.contains(k.id);
+                LinearLayout row = U.row(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, U.dp(this, 7), 0, U.dp(this, 7));
+                row.setClickable(true);
+                final TextView box = U.tv(this, on0 ? "\u2713" : "", 12f,
+                        on0 ? U.onPrimary() : U.TEXT3);
+                box.setGravity(Gravity.CENTER);
+                box.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                box.setBackground(U.rr(on0 ? U.PRIMARY : U.CARD2, 7,
+                        on0 ? U.PRIMARY : U.STROKE, this));
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                        U.dp(this, 22), U.dp(this, 22));
+                blp.rightMargin = U.dp(this, 10);
+                row.addView(box, blp);
+                boxes.add(box);
+                LinearLayout mid = U.col(this);
+                mid.addView(U.tv(this, k.note != null && !k.note.isEmpty() ? k.note : k.shortValue(),
+                        12f, U.TEXT));
+                mid.addView(U.tv(this, p.name + " · " + k.shortValue(), 10f, U.TEXT3));
+                row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+                row.addView(U.tv(this, U.statusText(k.status), 10f, U.statusColor(k.status)));
+                row.setOnClickListener(v -> {
+                    boolean now = !exportPick.contains(k.id);
+                    if (now) exportPick.add(k.id); else exportPick.remove(k.id);
+                    box.setText(now ? "\u2713" : "");
+                    box.setTextColor(now ? U.onPrimary() : U.TEXT3);
+                    box.setBackground(U.rr(now ? U.PRIMARY : U.CARD2, 7,
+                            now ? U.PRIMARY : U.STROKE, MainActivity.this));
+                });
+                body.addView(row);
+            }
+        }
+        if (allKeys.isEmpty()) body.addView(U.tv(this, "还没有密钥", 11.5f, U.TEXT3));
+
+        allOk.setOnClickListener(v -> {
+            exportPick.clear();
+            for (int i = 0; i < allKeys.size(); i++) {
+                Model.Key k = allKeys.get(i);
+                if (k.status != Model.Key.ST_OK || !k.enabled) continue;
+                exportPick.add(k.id);
+                boxes.get(i).setText("\u2713");
+                boxes.get(i).setTextColor(U.onPrimary());
+                boxes.get(i).setBackground(U.rr(U.PRIMARY, 7, U.PRIMARY, this));
+            }
+            U.toast(this, "已选 " + exportPick.size() + " 把可用密钥");
+        });
+        clear.setOnClickListener(v -> {
+            exportPick.clear();
+            for (TextView b : boxes) {
+                b.setText("");
+                b.setTextColor(U.TEXT3);
+                b.setBackground(U.rr(U.CARD2, 7, U.STROKE, this));
+            }
+        });
+
+        sh.limitHeight().scrollBody(body);
+        sh.actions("", null, "完成", () -> {
+            sh.dismiss();
+            lastStructKey = null;
+            render();
+        });
+        sh.show();
+    }
+
     private void exportOne(Exporter.Fmt f, java.util.Set<String> selected) {
         List<Model.Provider> ps = new ArrayList<>();
         for (Model.Provider p : App.store.providers) if (selected.contains(p.id)) ps.add(p);
         if (ps.isEmpty()) { U.toast(this, "请至少选择一个网关"); return; }
-        List<Exporter.Row> rows = Exporter.rows(ps, App.store.keys,
-                App.store.settings.exportOnlyOk, true);
+        List<Exporter.Row> rows = new ArrayList<>();
+        boolean scopeKeys = !exportPick.isEmpty();
+        // exportPick 里是密钥 id，Exporter.Row 里是值：先换成值的集合
+        java.util.HashSet<String> pickedValues = new java.util.HashSet<>();
+        if (scopeKeys) {
+            for (String id : exportPick) {
+                Model.Key k = App.store.key(id);
+                if (k != null) pickedValues.add(k.value);
+            }
+        }
+        for (Exporter.Row r0 : Exporter.rows(ps, App.store.keys,
+                scopeKeys ? false : App.store.settings.exportOnlyOk, true)) {
+            // 有勾选范围时就只导勾选的那几把
+            if (scopeKeys && !pickedValues.contains(r0.key)) continue;
+            rows.add(r0);
+        }
         if (rows.isEmpty()) { U.toast(this, "没有可导出的密钥"); return; }
         final String out = Exporter.build(f.id, rows);
         final String fname = "gateway-" + f.id + "." + (f.lang.equals("json") ? "json"
@@ -2684,6 +2946,16 @@ public class MainActivity extends Activity {
         return box;
     }
 
+    /** 余额格下面的小字：优先显示相对上次的变动，其次显示更新时间 */
+    private String balanceSub(Model.Account a) {
+        double[] d = com.gw.app.ui.GovLogic.balanceDelta(a.id);
+        if (d != null) {
+            String txt = com.gw.app.ui.GovLogic.deltaText(d);
+            if (!txt.isEmpty()) return txt + " · " + App.ts(a.balAt);
+        }
+        return a.balAt > 0 ? App.ts(a.balAt) + " 更新" : null;
+    }
+
     private static String shortText(String t, int max) {
         if (t == null) return "";
         return t.length() <= max ? t : t.substring(0, max) + "…";
@@ -2960,6 +3232,14 @@ public class MainActivity extends Activity {
             bal.setMaxLines(1);
             bal.setGravity(Gravity.END);
             side.addView(bal);
+            double[] d0 = com.gw.app.ui.GovLogic.balanceDelta(a.id);
+            if (d0 != null && Math.abs(d0[0]) >= 0.005) {
+                TextView dl = U.tv(this, com.gw.app.ui.GovLogic.deltaText(d0), 9.5f,
+                        d0[0] > 0 ? U.OK : U.WARN);
+                dl.setMaxLines(1);
+                dl.setGravity(Gravity.END);
+                side.addView(dl);
+            }
             // 常驻在线状态一眼可见：绿点 + 「在线 / 掉线」
             LinearLayout stateRow = new LinearLayout(this);
             stateRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -3150,7 +3430,7 @@ public class MainActivity extends Activity {
         View[] cells = new View[]{
                 statBox2("余额", a.balance >= 0 ? money(a.balance) : "—",
                         a.balance >= 0 ? (isLowBalance(a) ? U.BAD : U.OK) : U.TEXT3,
-                        a.balAt > 0 ? App.ts(a.balAt) + " 更新" : null),
+                        balanceSub(a)),
                 statBox2("可用密钥", kOk + " / " + kTotal, kOk > 0 ? U.OK : U.BAD,
                         a.syncedAt > 0 ? "同步于 " + App.ts(a.syncedAt) : "还没同步过"),
                 statBox2("密钥额度", kQuota > 0 ? money(Math.max(0, kQuota - kUsed)) : "—",

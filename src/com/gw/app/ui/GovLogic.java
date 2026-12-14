@@ -16,6 +16,27 @@ public final class GovLogic {
 
 
     /** 一条建议：严重度 0 正常 / 1 提示 / 2 警告 / 3 危险 */
+    /**
+     * 余额相对上一次快照的变化：返回 {差值, 上一次的值}。
+     * 没有两条以上记录时返回 null（界面就不显示变动）。
+     */
+    public static double[] balanceDelta(String accountId) {
+        java.util.List<Model.BalancePoint> hist = App.store.historyOf(accountId);
+        if (hist == null || hist.size() < 2) return null;
+        Model.BalancePoint last = hist.get(hist.size() - 1);
+        Model.BalancePoint prev = hist.get(hist.size() - 2);
+        if (last.balance < 0 || prev.balance < 0) return null;
+        return new double[]{last.balance - prev.balance, prev.balance};
+    }
+
+    /** 变动文案：↑$1.20 / ↓$0.30 / 无变化（空串 = 没数据） */
+    public static String deltaText(double[] delta) {
+        if (delta == null) return "";
+        double d = delta[0];
+        if (Math.abs(d) < 0.005) return "余额无变化";
+        return (d > 0 ? "↑ " : "↓ ") + String.format(java.util.Locale.US, "%.2f", Math.abs(d));
+    }
+
     /** 所有账号的 Token 合计（统计没取到的账号不计） */
     public static long totalTokens() {
         long s = 0;
