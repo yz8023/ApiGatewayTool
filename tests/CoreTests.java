@@ -1008,6 +1008,20 @@ public class CoreTests {
         eq("只读模型清单复制后可删", App.store.models.get("p-ro").toString(), "[a, c]");
         ok("原只读列表没被改坏", ro.size() == 3, "" + ro.size());
 
+        // ===== v2.23：失败原因分布 / 测速+清理结论 =====
+        java.util.List<Model.Ping> ps = new java.util.ArrayList<>();
+        for (int i = 0; i < 3; i++) { Model.Ping p = new Model.Ping(); p.status = Model.Key.ST_BAD; p.reason = "invalid api key"; ps.add(p); }
+        for (int i = 0; i < 2; i++) { Model.Ping p = new Model.Ping(); p.status = Model.Key.ST_BAD; p.reason = "超时"; ps.add(p); }
+        Model.Ping okp = new Model.Ping(); okp.status = Model.Key.ST_OK; ps.add(okp);
+        java.util.LinkedHashMap<String, Integer> hist =
+                com.gw.app.ui.PingText.reasonHistogram(ps, Model.Key.ST_BAD);
+        eq("失败原因按数量排序", com.gw.app.ui.PingText.histogramText(hist), "密钥无效 3 · 超时 2");
+        ok("可用状态不进失败分布", !hist.containsKey("可用"), hist.toString());
+        String sum = com.gw.app.ui.PingText.autoCleanSummary(6, 1, 0, 5, hist);
+        ok("结论含测试总数", sum.contains("测了 6 把"), sum);
+        ok("结论含原因分布", sum.contains("原因：密钥无效 3"), sum);
+        ok("空分布不炸", com.gw.app.ui.PingText.histogramText(null).isEmpty(), "");
+
         com.gw.app.ui.Palette.apply(false, 0);
 
         // 外观设置存档往返

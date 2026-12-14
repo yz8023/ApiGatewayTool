@@ -605,6 +605,11 @@ public class MainActivity extends Activity {
     private int lastSweepTotal = 0;
     private long lastSweepMs = 0;
     private int lastSweepOk = 0;
+    /** 整轮测速进度：第几把 / 共几把 / 当前模型名（用于实时面板） */
+    private int sweepIdx = 0, sweepTargets = 0;
+    private String sweepCurrentModel = "";
+    /** 当前这把密钥开始测的时间（估剩余时间用） */
+    private long sweepKeyStart = 0;
     /** 账号页：是否展开「完整统计 / 余额走势」（默认收起，页面更清爽） */
     private boolean accountsMore = false;
     private int scrollToList = -1;        // 渲染后滚动到该子项
@@ -714,6 +719,47 @@ public class MainActivity extends Activity {
         lastStructKey = "models:" + mSearch.q + "|" + openKeyId + "|" + ModelList.fetchingKeyId + "|" + busy
                 + "|" + App.store.providers.size() + "|" + App.store.keys.size()
                 + "|" + App.store.pings.size() + "|" + modelStructKey();
+    }
+
+    /** 测速进行中的实时面板：总体进度条 + 当前密钥 + 当前模型 + 已完成/总数 */
+    private View sweepProgressView() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, U.dp(this, 8), 0, 0);
+
+        int doneAll = 0, totalAll = 0;
+        for (ModelList.Item it : ModelList.items()) {
+            if (it.key.sweepTotal > 0) {
+                doneAll += it.key.sweepDone;
+                totalAll += it.key.sweepTotal;
+            }
+        }
+        String head = sweeping
+                ? ("测速中 " + (sweepIdx + 1) + "/" + Math.max(1, sweepTargets) + " 把密钥")
+                : "";
+        TextView t = U.bold(this, head, 11.5f, U.PRIMARY);
+        box.addView(t);
+        TextView sub = U.tv(this, "本把进度 " + doneAll + "/" + totalAll
+                + (sweepCurrentModel.isEmpty() ? "" : " · 正在测 " + sweepCurrentModel), 10.5f, U.TEXT3);
+        sub.setPadding(0, U.dp(this, 3), 0, 0);
+        box.addView(sub);
+
+        ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pb.setMax(1000);
+        pb.setProgress(totalAll == 0 ? 0 : (int) (1000f * doneAll / totalAll));
+        pb.setProgressTintList(android.content.res.ColorStateList.valueOf(U.PRIMARY));
+        box.addView(pb, U.lpm(this, -1, U.dp(this, 6), 6));
+
+        // 预计剩余：按「已完成的平均耗时」估算，估不准就不显示（少于 2 个不出数）
+        String eta = "";
+        long used = System.currentTimeMillis() - sweepKeyStart;
+        if (doneAll >= 2 && used > 500 && totalAll > doneAll) {
+            double per = used / (double) doneAll;
+            int left = (int) Math.round(per * (totalAll - doneAll) / 1000.0);
+            eta = " · 本把预计还要 " + Math.max(1, left) + "s";
+        }
+        if (!eta.isEmpty()) box.addView(U.tv(this, eta.substring(3), 10f, U.TEXT3));
+        return box;
     }
 
     /** 上一轮整轮测速的一行战绩文案（没测过就是空的） */
@@ -910,11 +956,22 @@ public class MainActivity extends Activity {
         row.addView(onlyBad, blp);
         box.addView(row);
 
-        if (!sweeping) {
+        if (sweeping) {
+            box.addView(sweepProgressView());
+        } else {
             // 上次整轮测速的战绩：耗时 / 速度
             TextView last = U.tv(this, lastSweepText(), 10.5f, U.TEXT3);
             last.setPadding(0, U.dp(this, 7), 0, 0);
             box.addView(last);
+            // 失败原因分布：一眼看出是密钥问题还是网关问题
+            java.util.Map<String, Integer> hist =
+                    com.gw.app.ui.PingText.reasonHistogram(App.store.pings, Model.Key.ST_BAD);
+            if (!hist.isEmpty()) {
+                TextView h = U.tv(this, "失败原因：" + com.gw.app.ui.PingText.histogramText(hist),
+                        10.5f, U.BAD);
+                h.setPadding(0, U.dp(this, 3), 0, 0);
+                box.addView(h);
+            }
         }
         return box;
     }
@@ -950,6 +1007,9 @@ public class MainActivity extends Activity {
         t0 = System.currentTimeMillis();
         lastSweepTotal = 0;
         lastSweepMs = 0;
+        sweepTargets = targets.size();
+        sweepIdx = 0;
+        sweepCurrentModel = "";
         // 串行推进：一个密钥跑完再跑下一个
         ui.post(() -> sweepNext(targets, 0, agg));
     }
@@ -960,6 +1020,9 @@ public class MainActivity extends Activity {
     private void sweepNext(final List<ModelList.Item> targets, final int index, final int[] agg) {
         if (index >= targets.size()) {
             sweeping = false;
+            sweepCurrentModel = "";
+            sweepIdx = 0;
+            sweepTargets = 0;
             lastSweepMs = Math.max(1, System.currentTimeMillis() - t0);
             lastSweepTotal = agg[0] + agg[1] + agg[2];
             lastSweepOk = agg[0];
@@ -971,6 +1034,9 @@ public class MainActivity extends Activity {
             return;
         }
         final ModelList.Item it = targets.get(index);
+        sweepIdx = index;
+        sweepCurrentModel = "";
+        sweepKeyStart = System.currentTimeMillis();
         final List<String> ms = ModelList.models(it.provider.id);
         it.key.sweepTotal = ms.size();
         it.key.sweepDone = 0;
@@ -983,6 +1049,7 @@ public class MainActivity extends Activity {
                     @Override public void onPing(Model.Ping ping) {
                         it.key.sweepDone++;
                         it.key.runningModel = ping.model == null ? "" : ping.model;
+                        sweepCurrentModel = it.key.runningModel;
                         if (ping.status == Model.Key.ST_OK) agg[0]++;
                         else if (ping.status == Model.Key.ST_WARN) agg[1]++;
                         else {
@@ -1006,6 +1073,46 @@ public class MainActivity extends Activity {
 
     /** 测试用：当前待清理的不可用密钥数 */
     public int unusableKeyCountForTest() { return cleanKeyCount(); }
+
+    /** 测试用：模拟「整轮测速进行中」的进度面板 */
+    public void setSweepProgressForTest(int idx, int total, String model) {
+        sweepKeyStart = System.currentTimeMillis();
+        sweeping = true;
+        sweepIdx = idx;
+        sweepTargets = total;
+        sweepCurrentModel = model == null ? "" : model;
+        List<ModelList.Item> its = ModelList.items();
+        if (!its.isEmpty()) {
+            its.get(0).key.sweepTotal = 6;
+            its.get(0).key.sweepDone = 2;
+        }
+        lastStructKey = null;
+        render();
+    }
+
+    /** 测试用：结束模拟的测速进度 */
+    public void clearSweepProgressForTest() {
+        sweeping = false;
+        sweepIdx = 0;
+        sweepTargets = 0;
+        sweepCurrentModel = "";
+        for (ModelList.Item it : ModelList.items()) {
+            it.key.sweepTotal = 0;
+            it.key.sweepDone = 0;
+        }
+        lastSweepTotal = 9;
+        lastSweepMs = 4200;
+        lastSweepOk = 7;
+        lastStructKey = null;
+        render();
+    }
+
+    /** 测试用：导出页按当前范围会导出几把 */
+    public int previewExportCountForTest() {
+        java.util.LinkedHashSet<String> sel = new java.util.LinkedHashSet<>();
+        for (Model.Provider p : App.store.providers) sel.add(p.id);
+        return previewExportCount(sel);
+    }
 
     /** 测试用：列出识别出的不可用模型 */
     public List<String[]> debugBadModels() {
@@ -1690,12 +1797,21 @@ public class MainActivity extends Activity {
         txt.setMaxLines(2);
         box.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
 
+        TextView probeFirst = U.tv(this, "先测再清", 11f, U.TEXT2);
+        probeFirst.setBackground(U.rr(U.CARD2, 9, this));
+        probeFirst.setPadding(U.dp(this, 9), U.dp(this, 7), U.dp(this, 9), U.dp(this, 7));
+        probeFirst.setClickable(true);
+        probeFirst.setOnClickListener(v -> probeThenCleanKeys());
+        box.addView(probeFirst);
+
         TextView btn = U.bold(this, "一键清理", 11.5f, U.BAD);
         btn.setBackground(U.rr(U.CARD2, 9, this));
         btn.setPadding(U.dp(this, 11), U.dp(this, 7), U.dp(this, 11), U.dp(this, 7));
         btn.setClickable(true);
         btn.setOnClickListener(v -> cleanUnusableKeys());
-        box.addView(btn);
+        LinearLayout.LayoutParams blp0 = new LinearLayout.LayoutParams(-2, -2);
+        blp0.leftMargin = U.dp(this, 6);
+        box.addView(btn, blp0);
         return box;
     }
 
@@ -1961,6 +2077,67 @@ public class MainActivity extends Activity {
     }
 
     private int cleanKeyCount() { return unusableKeys().size(); }
+
+    /**
+     * 「先测再清」：把所有密钥现测一遍，然后按最新结论算出不可用的，再让你确认清理。
+     * 比直接信旧结论安全——旧结论可能是一个月前测的。
+     */
+    private void probeThenCleanKeys() {
+        if (Engine.isRunning()) { U.toast(this, "已有任务在进行，稍等一下"); return; }
+        final List<Model.Key> all = new ArrayList<>(App.store.keys);
+        if (all.isEmpty()) { U.toast(this, "没有密钥可测"); return; }
+        for (Model.Key k : all) k.status = Model.Key.ST_RUNNING;
+        setBusy(true);
+        tvRunTitle.setText("先测一遍，再清理");
+        tvRunCount.setText("0/" + all.size());
+        render();
+        Engine.probeKeys(App.store, all, App.store.settings, false, new Engine.Listener() {
+            @Override public void onKey(Model.Key k) { refreshForKey(k); }
+            @Override public void onProgress(int done, int total) {
+                ui.post(() -> {
+                    progress.setProgress((int) (1000f * done / Math.max(1, total)));
+                    tvRunCount.setText(done + "/" + total);
+                });
+            }
+            @Override public void onPing(Model.Ping p) {}
+            @Override public void onFinish(Engine.Summary sum) {
+                App.saveAsync();
+                final List<Model.Ping> pseudo = new ArrayList<>();
+                for (Model.Key k : all) {
+                    Model.Ping pp = new Model.Ping();
+                    pp.status = k.status;
+                    pp.reason = k.message;
+                    pp.http = k.http;
+                    pseudo.add(pp);
+                }
+                final int bad = unusableKeys().size();
+                final String text = com.gw.app.ui.PingText.autoCleanSummary(
+                        sum.total, sum.ok, sum.warn, sum.bad,
+                        com.gw.app.ui.PingText.reasonHistogram(pseudo, Model.Key.ST_BAD));
+                ui.post(() -> {
+                    setBusy(false);
+                    lastStructKey = null;
+                    render();
+                    if (unusableKeys().isEmpty()) {
+                        U.toast(MainActivity.this, "测完：没有不可用的密钥，不用清理");
+                        return;
+                    }
+                    M3.danger(MainActivity.this, "清理 " + unusableKeys().size() + " 把不可用密钥？",
+                            text + "\n只从本机删除，不会动站点上的密钥。", "清理", () -> {
+                                List<Model.Key> gone = unusableKeys();
+                                App.store.keys.removeAll(gone);
+                                App.store.invalidate();
+                                keyPick.clear();
+                                App.store.pings.removeIf(pg -> !hasKey(pg.keyId));
+                                App.saveAsync();
+                                lastStructKey = null;
+                                render();
+                                U.toast(MainActivity.this, "已清理 " + gone.size() + " 把");
+                            });
+                });
+            }
+        });
+    }
 
     /** 一键清理不可用密钥：先说清楚删几把、哪些，确认后才删（只删本机记录） */
     private void cleanUnusableKeys() {
@@ -2228,7 +2405,14 @@ public class MainActivity extends Activity {
         scope.addView(srow, U.lpm(this, -1, -2, 10));
         list.addView(scope, U.lpm(this, -1, -2, 8));
 
-        list.addView(U.section(this, "导出格式 · 点一下即复制"), hpad(4, 22, 4, 0));
+        int willExport = previewExportCount(selected);
+        list.addView(U.section(this, "导出格式 · 点一下即复制（本次会导出 " + willExport + " 把）"),
+                hpad(4, 22, 4, 0));
+        if (willExport == 0) {
+            list.addView(U.tv(this, "按现在的范围一把都导不出来：检查上面的网关开关、"
+                    + "「只导出可用的密钥」，或者换个导出范围。", 11.5f, U.WARN),
+                    hpad(4, 0, 4, 8));
+        }
 
         for (final Exporter.Fmt f : Exporter.formats()) {
             View row = inf.inflate(R.layout.item_format_row, list, false);
@@ -2239,23 +2423,42 @@ public class MainActivity extends Activity {
             list.addView(row, U.lpm(this, -1, -2, 8));
         }
 
+        // 备份入口统一：这里打开的就是设置页那一个备份面板，避免两套文案两套行为
         LinearLayout bar = U.row(this);
-        TextView save = U.bold(this, "保存备份", 13.5f, U.onPrimary());
-        save.setGravity(Gravity.CENTER);
-        save.setBackgroundResource(R.drawable.bg_filled);
-        save.setOnClickListener(v -> saveToFile("gateway-backup.json", App.store.toJsonString()));
-        TextView share = U.bold(this, "分享备份", 13.5f, U.PRIMARY);
-        share.setGravity(Gravity.CENTER);
-        share.setBackgroundResource(R.drawable.bg_btn_ghost);
-        share.setOnClickListener(v -> ShareKit.shareText(this, App.store.toJsonString(), "gateway-backup.json"));
-        bar.addView(save, U.lp(0, U.dp(this, 48), 1.2f));
+        TextView keep = U.bold(this, "整份备份 / 恢复", 13f, U.onPrimary());
+        keep.setGravity(Gravity.CENTER);
+        keep.setBackgroundResource(R.drawable.bg_filled);
+        keep.setOnClickListener(v -> backupSheet());
+        TextView copyJson = U.bold(this, "复制全部 JSON", 13f, U.PRIMARY);
+        copyJson.setGravity(Gravity.CENTER);
+        copyJson.setBackgroundResource(R.drawable.bg_btn_ghost);
+        copyJson.setOnClickListener(v -> U.copy(this, App.store.toJsonString(), "已复制整份数据 JSON"));
+        bar.addView(keep, U.lp(0, U.dp(this, 48), 1.3f));
         LinearLayout.LayoutParams shp = U.lp(0, U.dp(this, 48), 1f);
         shp.leftMargin = U.dp(this, 10);
-        bar.addView(share, shp);
+        bar.addView(copyJson, shp);
         list.addView(bar, U.lpm(this, -1, -2, 20));
 
-        list.addView(U.tv(this, "「保存备份」会把网关、密钥、模型缓存全部写成 JSON，可随时用「导入」读回来。",
-                11.5f, U.TEXT3), hpad(2, 12, 2, 0));
+        list.addView(U.tv(this, "「整份备份 / 恢复」= 网关、密钥、账号、模型缓存、外观一起打包；"
+                + "只想要密钥清单就用上面的格式。", 11.5f, U.TEXT3), hpad(2, 12, 2, 0));
+    }
+
+    /** 按当前范围（网关勾选 + 可用筛选 + 指定密钥）算一下会导出几把 */
+    private int previewExportCount(java.util.Set<String> selected) {
+        List<Model.Provider> ps = new ArrayList<>();
+        for (Model.Provider p : App.store.providers) if (selected.contains(p.id)) ps.add(p);
+        java.util.HashSet<String> pickedValues = new java.util.HashSet<>();
+        for (String id : exportPick) {
+            Model.Key k = App.store.key(id);
+            if (k != null) pickedValues.add(k.value);
+        }
+        int n = 0;
+        for (Exporter.Row r : Exporter.rows(ps, App.store.keys,
+                exportPick.isEmpty() && App.store.settings.exportOnlyOk, true)) {
+            if (!exportPick.isEmpty() && !pickedValues.contains(r.key)) continue;
+            n++;
+        }
+        return n;
     }
 
     /** 选择「只导出这几把密钥」：一个可勾选清单，带全选可用 / 清空 */

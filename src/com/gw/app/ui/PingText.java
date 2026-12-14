@@ -12,6 +12,50 @@ public final class PingText {
 
     private PingText() {}
 
+    /* ================= v2.23：一键「测一遍自动清理」 ================= */
+
+    /** 测速摘要按原因归类：原因 -> 数量（按数量从多到少），用于「为什么全都不行」 */
+    public static java.util.LinkedHashMap<String, Integer> reasonHistogram(
+            java.util.List<Model.Ping> pings, int status) {
+        java.util.Map<String, Integer> count = new java.util.HashMap<>();
+        if (pings != null) {
+            for (Model.Ping p : pings) {
+                if (p == null || p.status != status) continue;
+                count.merge(shortReason(p), 1, Integer::sum);
+            }
+        }
+        java.util.List<java.util.Map.Entry<String, Integer>> list = new java.util.ArrayList<>(count.entrySet());
+        list.sort((a, b) -> b.getValue() - a.getValue());
+        java.util.LinkedHashMap<String, Integer> out = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<String, Integer> e : list) out.put(e.getKey(), e.getValue());
+        return out;
+    }
+
+    /** 失败原因分布的一句话：`密钥无效 3 · 超时 2 · 限流 1` */
+    public static String histogramText(java.util.Map<String, Integer> hist) {
+        if (hist == null || hist.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (java.util.Map.Entry<String, Integer> e : hist.entrySet()) {
+            if (n++ >= 3) { sb.append(" …"); break; }
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(e.getKey()).append(' ').append(e.getValue());
+        }
+        return sb.toString();
+    }
+
+    /** 测速 + 清理的收尾结论（清理前给用户看的那句） */
+    public static String autoCleanSummary(int tested, int ok, int warn, int bad,
+                                          java.util.Map<String, Integer> hist) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("测了 ").append(tested).append(" 把：可用 ").append(ok);
+        if (warn > 0) sb.append(" · 受限 ").append(warn);
+        sb.append(" · 失效 ").append(bad);
+        String h = histogramText(hist);
+        if (bad > 0 && !h.isEmpty()) sb.append("\n原因：").append(h);
+        return sb.toString();
+    }
+
     /** 一句人话结论（列表行右侧用，必须短） */
     public static String shortReason(Model.Ping p) {
         if (p == null) return "未测";
