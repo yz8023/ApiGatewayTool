@@ -1209,6 +1209,33 @@ public class MainActivity extends Activity {
     /** 测试用：当前待清理的不可用密钥数 */
     public int unusableKeyCountForTest() { return cleanKeyCount(); }
 
+    /** 测试用：打开某个站点的分组测速弹层 */
+    public void openGroupProbeForTest() {
+        LinkedHashMap<String, List<Model.Provider>> g = new LinkedHashMap<>();
+        for (Model.Provider p : App.store.providers) {
+            if (!isManualProvider(p)) continue;
+            String host = (p.hostGroup == null || p.hostGroup.isEmpty()) ? SmartParser.hostOf(p.url) : p.hostGroup;
+            g.computeIfAbsent(host, k -> new ArrayList<>()).add(p);
+        }
+        for (java.util.Map.Entry<String, List<Model.Provider>> e : g.entrySet()) {
+            groupProbeSheet(e.getKey(), new ArrayList<>(e.getValue()));
+            return;
+        }
+    }
+
+    /** 测试用：不可用密钥里最旧的测速结论距今多久（小时，-1 = 从未测过） */
+    public long staleHoursForTest() {
+        long stale = 0;
+        for (Model.Key k : unusableKeys()) {
+            long age = k.checkedAt <= 0 ? Long.MAX_VALUE : System.currentTimeMillis() - k.checkedAt;
+            if (age > stale) stale = age;
+        }
+        return stale == Long.MAX_VALUE ? -1 : stale / 3600_000L;
+    }
+
+    /** 测试用：打开清理确认框 */
+    public void openCleanConfirmForTest() { cleanUnusableKeys(); }
+
     /** 测试用：打开排序弹层 */
     public void openSortSheetForTest() { sortSheet(); }
 
@@ -1947,7 +1974,7 @@ public class MainActivity extends Activity {
                 ((TextView) h.findViewById(R.id.tv_header)).setText(e.getKey().toUpperCase());
                 TextView act = h.findViewById(R.id.tv_action);
                 act.setText("全测");
-                act.setOnClickListener(v -> probeGroup(e.getValue()));
+                act.setOnClickListener(v -> groupProbeSheet(e.getKey(), new ArrayList<>(e.getValue())));
                     h.setLayoutParams(U.match());
                 list.addView(h, insertAt++);
             }
@@ -2433,7 +2460,16 @@ public class MainActivity extends Activity {
             who.append("· ").append(p == null ? "未知网关" : p.name).append(' ')
                .append(FmtExt.shortId(k)).append('\n');
         }
-        M3.danger(this, "清理 " + bad.size() + " 把不可用密钥？", who.toString()
+        long stale = 0;
+        for (Model.Key k : bad) {
+            long age = k.checkedAt <= 0 ? Long.MAX_VALUE : System.currentTimeMillis() - k.checkedAt;
+            if (age > stale) stale = age;
+        }
+        String staleTip = stale == Long.MAX_VALUE ? "\n注意：其中有密钥从未测过，建议先「先测再清」。\n"
+                : (stale > 24 * 3600_000L
+                ? "\n注意：最近一次结论已经是 " + (stale / 3600_000L) + " 小时前，建议先「先测再清」。\n"
+                : "");
+        M3.danger(this, "清理 " + bad.size() + " 把不可用密钥？", staleTip + who.toString()
                 + "这些密钥测出来的结论是不可用（或站点标记额度耗尽 / 过期）。"
                 + "\n只从本机删除，不会动站点上的密钥。", "清理", () -> {
             App.store.keys.removeAll(bad);
@@ -4483,6 +4519,48 @@ public class MainActivity extends Activity {
         return accountConfigBlock(a, in, true);
     }
 
+    /** 「高级」折叠行：脚本与统计脚本 / 本账号余额走势 都在里面 */
+    private View advancedToggle(final Model.Account a) {
+        LinearLayout row = U.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, U.dp(this, 14), 0, 0);
+        row.setClickable(true);
+        row.addView(U.tv(this, a.advancedOpen ? "高级设置 ‹" : "高级设置（脚本 / 走势）›",
+                11f, U.PRIMARY), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.setOnClickListener(v -> {
+            a.advancedOpen = !a.advancedOpen;
+            App.saveAsync();
+            lastStructKey = null;
+            render();
+        });
+        return row;
+    }
+
+    /** 高级段内容：本账号余额走势 + 统计脚本 */
+    private View advancedBlock(final Model.Account a) {
+        LinearLayout box = U.col(this);
+        box.setPadding(0, U.dp(this, 8), 0, 0);
+
+        List<Model.BalancePoint> hist = App.store.historyOf(a.id);
+        if (hist.size() >= 2) {
+            box.addView(U.tv(this, "本账号余额走势（" + hist.size() + " 次记录）", 10f, U.TEXT3));
+            com.gw.app.ui.Sparkline sp = com.gw.app.ui.Sparkline.of(this, hist, 64)
+                    .markChanges(0.5);
+            LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(-1, U.dp(this, 64));
+            splp.topMargin = U.dp(this, 2);
+            box.addView(sp, splp);
+        } else {
+            box.addView(U.tv(this, "多同步几次就会有余额走势", 10f, U.TEXT3));
+        }
+
+        TextView statScript = U.tv(this, "站点统计脚本 ›", 10.5f, U.PRIMARY);
+        statScript.setPadding(0, U.dp(this, 10), 0, 0);
+        statScript.setClickable(true);
+        statScript.setOnClickListener(v -> statsScriptSheet(a));
+        box.addView(statScript);
+        return box;
+    }
+
     private View accountConfigBlock(final Model.Account a, boolean in, boolean statsToo) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -4605,7 +4683,13 @@ public class MainActivity extends Activity {
             box.addView(U.tv(this, a.checkinStatus, 10f, U.TEXT3), hpad(0, 4, 0, 0));
         }
 
-        // 统计：重试 / 统计脚本 / 本账号余额走势
+        // ---------- 高级段（默认收起）：脚本与统计脚本属于低频配置 ----------
+        box.addView(advancedToggle(a));
+        if (a.advancedOpen) {
+            box.addView(advancedBlock(a));
+        }
+
+        // 统计：重试（高频，留在外面）
         LinearLayout statOps = new LinearLayout(this);
         statOps.setOrientation(LinearLayout.HORIZONTAL);
         statOps.setGravity(Gravity.CENTER_VERTICAL);
@@ -4615,33 +4699,25 @@ public class MainActivity extends Activity {
         statFix.setClickable(true);
         statFix.setOnClickListener(v -> refreshStats(a));
         statOps.addView(statFix, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView statScript = U.tv(this, "站点统计脚本 ›", 10.5f, U.PRIMARY);
-        statScript.setClickable(true);
-        statScript.setOnClickListener(v -> statsScriptSheet(a));
-        statOps.addView(statScript);
         box.addView(statOps);
 
-        List<Model.BalancePoint> hist = App.store.historyOf(a.id);
-        if (hist.size() >= 2) {
-            box.addView(U.tv(this, "本账号余额走势（" + hist.size() + " 次记录）", 10f, U.TEXT3),
-                    hpad(0, 10, 0, 0));
-            com.gw.app.ui.Sparkline sp = com.gw.app.ui.Sparkline.of(this, hist, 64);
-            LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(-1, U.dp(this, 64));
-            splp.topMargin = U.dp(this, 2);
-            box.addView(sp, splp);
+        // 脚本入口挪到「高级」段里
+        if (a.advancedOpen) {
+            String eff0 = Scripts.effective(a, App.store);
+            String lbl = (a.script != null && !a.script.trim().isEmpty())
+                    ? "脚本 · 本账号独立（" + a.script.length() + " 字符） ›"
+                    : (eff0.isEmpty() ? "脚本 · 未设置 ›" : "脚本 · 使用共用脚本 ›");
+            TextView sr = U.tv(this, lbl, 10.5f, U.PRIMARY);
+            sr.setPadding(0, U.dp(this, 8), 0, 0);
+            sr.setClickable(true);
+            final Model.Account accS = a;
+            sr.setOnClickListener(v -> editAccountScript(accS));
+            box.addView(sr);
         }
-
-        // 脚本
         String eff = Scripts.effective(a, App.store);
         String scriptLabel = (a.script != null && !a.script.trim().isEmpty())
                 ? "脚本 · 本账号独立（" + a.script.length() + " 字符） ›"
                 : (eff.isEmpty() ? "脚本 · 未设置 ›" : "脚本 · 使用共用脚本 ›");
-        TextView scriptRow = U.tv(this, scriptLabel, 10.5f, U.PRIMARY);
-        scriptRow.setPadding(0, U.dp(this, 10), 0, 0);
-        scriptRow.setClickable(true);
-        final Model.Account accScript = a;
-        scriptRow.setOnClickListener(v -> editAccountScript(accScript));
-        box.addView(scriptRow);
 
         // 保存 / 删除 / 登录态
         LinearLayout ops = new LinearLayout(this);
@@ -6880,6 +6956,74 @@ public class MainActivity extends Activity {
     private void setBusyUi(boolean show) {
         boolean visible = show && (page == PAGE_KEYS || page == PAGE_MODELS);
         runPanel.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * 分组测速弹层：整组全测 / 只测失败的 / 只测没测过的。
+     * 和排序弹层一致的交互——一次看清有几种测法，而不是只有一个「全测」。
+     */
+    private void groupProbeSheet(final String host, final List<Model.Provider> ps) {
+        LinearLayout body = U.col(this);
+        body.setPadding(U.dp(this, 12), U.dp(this, 4), U.dp(this, 12), U.dp(this, 8));
+
+        List<Model.Key> all = new ArrayList<>();
+        for (Model.Provider p : ps) all.addAll(App.store.keysOf(p.id));
+        int okN = 0, badN = 0, unN = 0;
+        for (Model.Key k : all) {
+            if (k.status == Model.Key.ST_OK) okN++;
+            else if (k.status == Model.Key.ST_UNKNOWN) unN++;
+            else badN++;
+        }
+        body.addView(U.tv(this, all.size() + " 把密钥 · 可用 " + okN + " · 未测 " + unN
+                + (badN > 0 ? " · 未通过 " + badN : ""), 11f, U.TEXT3),
+                U.lpm(this, -1, -2, 4));
+
+        String[][] opts = {
+                {"整组全测", all.size() + " 把都跑一遍，最彻底", "1"},
+                {"只测没通过的", (badN + unN) + " 把需要复核（失败 / 受限 / 未测）", "2"},
+                {"只测没测过的", unN + " 把从未测过", "3"},
+        };
+        for (final String[] o : opts) {
+            final int mode = Integer.parseInt(o[2]);
+            final int count = mode == 1 ? all.size() : (mode == 2 ? badN + unN : unN);
+            LinearLayout row = U.row(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(U.dp(this, 12), U.dp(this, 11), U.dp(this, 12), U.dp(this, 11));
+            row.setClickable(true);
+            LinearLayout mid = U.col(this);
+            mid.addView(U.bold(this, o[0], 12.5f, count == 0 ? U.TEXT3 : U.TEXT));
+            mid.addView(U.tv(this, o[1], 10.5f, U.TEXT3));
+            row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+            row.addView(U.tv(this, count + "", 12f, count == 0 ? U.TEXT3 : U.PRIMARY));
+            row.setOnClickListener(v -> {
+                M3.LastDialog.dismissAll();
+                if (count == 0) { U.toast(this, "这一类里没有密钥"); return; }
+                List<Model.Key> pick = new ArrayList<>();
+                for (Model.Key k : all) {
+                    if (mode == 1) pick.add(k);
+                    else if (mode == 2 && k.status != Model.Key.ST_OK) pick.add(k);
+                    else if (mode == 3 && k.status == Model.Key.ST_UNKNOWN) pick.add(k);
+                }
+                probeAllKeys(pick, "正在检测 " + host.toUpperCase());
+            });
+            body.addView(row, U.lpm(this, -1, -2, 3));
+        }
+        M3.Sheet.build(this).title(host.toUpperCase())
+                .subtitle("这个站点下所有网关的密钥")
+                .scrollBody(body).actions(null, null, "关闭", null).show();
+    }
+
+    /** 组内密钥最近一次测速距今最久的多久（ms），没有测过返回 -1 */
+    private long groupStalestAge(List<Model.Provider> ps) {
+        long oldest = -1;
+        for (Model.Provider p : ps) {
+            for (Model.Key k : App.store.keysOf(p.id)) {
+                if (k.checkedAt <= 0) return -1;
+                long age = System.currentTimeMillis() - k.checkedAt;
+                if (age > oldest) oldest = age;
+            }
+        }
+        return oldest;
     }
 
     private void probeGroup(List<Model.Provider> ps) {

@@ -46,6 +46,8 @@ public class Model {
         public String id;
         public String base;          // https://keyruo.com
         public String email;
+        /** 账号「设置」页的「高级」段是否展开（脚本 / 走势折叠在里面） */
+        public boolean advancedOpen = true;
         public String password = ""; // 本机保存，便于一键刷新
         public String token;
         public long tokenAt;

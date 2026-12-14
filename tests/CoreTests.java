@@ -1084,6 +1084,10 @@ public class CoreTests {
         ok("帮助讲了登录态过期怎么修", all.contains("登录态过期"), "");
         ok("帮助不再写「循环切换排序」", !all.contains("排序图标循环切换"), "");
 
+        // ===== v2.30：帮助覆盖分组测速 / 清理时效 =====
+        ok("帮助讲了分组测速弹层", all.contains("分组测速弹层"), "");
+        ok("帮助讲了清理时效提醒", all.contains("超过 24 小时"), "");
+
         com.gw.app.ui.Palette.apply(false, 0);
 
         // 外观设置存档往返
