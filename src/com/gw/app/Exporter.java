@@ -20,6 +20,20 @@ public class Exporter {
         }
     }
 
+    /** 分组标题：客户端配置 / 脚本与表格 / 文档与清单 */
+    public static final String GROUP_CLIENT = "客户端配置 · 直接粘进去就能用";
+    public static final String GROUP_SCRIPT = "脚本与表格";
+    public static final String GROUP_DOC = "文档与清单";
+
+    /** 每个格式属于哪个分组（和 formats() 顺序一一对应） */
+    public static String groupOf(Fmt f) {
+        switch (f.id) {
+            case "openai": case "settings": case "codex": case "claude": return GROUP_CLIENT;
+            case "env": case "csv": return GROUP_SCRIPT;
+            default: return GROUP_DOC;
+        }
+    }
+
     public static List<Fmt> formats() {
         List<Fmt> l = new ArrayList<>();
         l.add(new Fmt("openai", "JSON 数组 (key + base_url)", "本 app / 通用中转站 / 各种脚本", "json"));

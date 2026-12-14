@@ -1171,6 +1171,22 @@ public class MainActivity extends Activity {
     /** 测试用：当前待清理的不可用密钥数 */
     public int unusableKeyCountForTest() { return cleanKeyCount(); }
 
+    /** 测试用：打开账号卡长按面板（第一个账号） */
+    public void openAccountQuickForTest() {
+        if (App.store.accounts.isEmpty()) return;
+        Model.Account a = App.store.accounts.get(0);
+        Model.Provider p = null;
+        for (Model.Provider pp : App.store.providers)
+            if (a.id.equals(pp.accountId)) { p = pp; break; }
+        accountQuickSheet(a, p == null ? "" : p.id);
+    }
+
+    /** 测试用：打开模型行长按面板（第一条） */
+    public void openModelQuickForTest() {
+        List<ModelList.Item> its = ModelList.items();
+        if (!its.isEmpty()) modelQuickSheet(its.get(0));
+    }
+
     /** 测试用：打开密钥行的长按快捷面板（取第一把密钥） */
     public void openKeyQuickForTest() {
         for (Model.Provider p : App.store.providers) {
@@ -1484,7 +1500,7 @@ public class MainActivity extends Activity {
                 pickMode = true;
                 lastStructKey = null;
                 render();
-            });
+            }, v -> { modelQuickSheet(it); return true; });
             if (it.key.id.equals(focusKeyId)) {
                 scrollToList = idx;
                 focusKeyId = null;
@@ -1681,7 +1697,7 @@ public class MainActivity extends Activity {
         setBusyUi(busy);
 
         if (page == PAGE_EXPORT) {
-            tvSummary.setText("9 种格式 · 一键复制到 Claude Code / Codex / 脚本");
+            tvSummary.setText(Exporter.formats().size() + " 种格式 · 按用途分组，点一下即复制");
         } else if (page == PAGE_SETTINGS) {
             tvSummary.setText("并发 " + App.store.settings.concurrency + " · 超时 "
                     + App.store.settings.timeoutSec + "s");
@@ -2600,7 +2616,13 @@ public class MainActivity extends Activity {
                     hpad(4, 0, 4, 8));
         }
 
+        String lastGroup = null;
         for (final Exporter.Fmt f : Exporter.formats()) {
+            String g = Exporter.groupOf(f);
+            if (!g.equals(lastGroup)) {
+                lastGroup = g;
+                list.addView(U.section(this, g), hpad(4, 14, 4, 0));
+            }
             View row = inf.inflate(R.layout.item_format_row, list, false);
             ((TextView) row.findViewById(R.id.tv_title)).setText(f.title);
             ((TextView) row.findViewById(R.id.tv_desc)).setText(f.desc);
@@ -3951,6 +3973,9 @@ public class MainActivity extends Activity {
         alp.leftMargin = U.dp(this, 4);
         head.addView(arrow, alp);
 
+        // 长按账号头：常用动作面板（同步 / 复制邮箱 / 只看这个账号的密钥 / 折叠）
+        card.setOnLongClickListener(v -> { accountQuickSheet(a, pid); return true; });
+
         // 展开箭头后面留一个「备注」小提示：收起时就靠这行文案体现可点
         if (!open) {
             // 收起状态下一行摘要：额度 / 上次同步
@@ -4010,6 +4035,102 @@ public class MainActivity extends Activity {
             card.addView(accountConfigBlock(a, in));
         }
         return card;
+    }
+
+    /** 模型行长按：测这把 / 只测失败的 / 拉取模型 / 复制密钥 */
+    private void modelQuickSheet(final ModelList.Item it) {
+        LinearLayout body = U.col(this);
+        body.setPadding(U.dp(this, 16), U.dp(this, 4), U.dp(this, 16), U.dp(this, 8));
+        body.addView(U.bold(this, it.key.note == null || it.key.note.isEmpty()
+                ? it.key.shortValue() : it.key.note, 13f, U.TEXT));
+        body.addView(U.tv(this, it.provider.name + " · " + ModelList.models(it.provider.id).size()
+                + " 个模型 · " + U.statusText(it.key.status), 10.5f, U.TEXT3),
+                U.lpm(this, -1, -2, 4));
+
+        LinearLayout r1 = U.row(this);
+        r1.setPadding(0, U.dp(this, 12), 0, 0);
+        TextView t1 = quickBtn("测这把的全部模型", U.onPrimary(), U.PRIMARY);
+        t1.setOnClickListener(v -> {
+            M3.LastDialog.dismissAll();
+            testModelsForKey(it.provider, it.key, ModelList.models(it.provider.id));
+        });
+        r1.addView(t1, new LinearLayout.LayoutParams(0, -2, 1.5f));
+        TextView t2 = quickBtn("拉取模型", U.PRIMARY, U.CARD2);
+        t2.setOnClickListener(v -> {
+            M3.LastDialog.dismissAll();
+            fetchModelsForKey(it, null);
+        });
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, -2, 1f);
+        l2.leftMargin = U.dp(this, 8);
+        r1.addView(t2, l2);
+        body.addView(r1);
+
+        LinearLayout r2 = U.row(this);
+        r2.setPadding(0, U.dp(this, 8), 0, 0);
+        TextView t3 = quickBtn("复制密钥", U.TEXT2, U.CARD2);
+        t3.setOnClickListener(v -> { M3.LastDialog.dismissAll(); U.copy(this, it.key.value, "已复制密钥"); });
+        r2.addView(t3, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView t4 = quickBtn("复制密钥+地址", U.TEXT2, U.CARD2);
+        t4.setOnClickListener(v -> {
+            M3.LastDialog.dismissAll();
+            U.copy(this, it.key.value + "  " + (it.provider.url == null ? "" : it.provider.url),
+                    "已复制密钥 + 地址");
+        });
+        LinearLayout.LayoutParams l4 = new LinearLayout.LayoutParams(0, -2, 1f);
+        l4.leftMargin = U.dp(this, 8);
+        r2.addView(t4, l4);
+        body.addView(r2);
+
+        M3.Sheet.build(this).title("这把密钥的模型").subtitle("长按快捷操作")
+                .scrollBody(body).actions(null, null, "关闭", null).show();
+    }
+
+    /** 账号卡长按：把常用动作放一屏，不用展开再翻页签 */
+    private void accountQuickSheet(final Model.Account a, final String pid) {
+        LinearLayout body = U.col(this);
+        body.setPadding(U.dp(this, 16), U.dp(this, 4), U.dp(this, 16), U.dp(this, 8));
+        body.addView(U.bold(this, a.note == null || a.note.isEmpty() ? a.email : a.note, 13f, U.TEXT));
+        body.addView(U.tv(this, a.email + " · " + a.origin().replaceFirst("^https?://", "")
+                + (a.balance >= 0 ? " · 余额 " + money(a.balance) : ""), 10.5f, U.TEXT3),
+                U.lpm(this, -1, -2, 4));
+
+        LinearLayout r1 = U.row(this);
+        r1.setPadding(0, U.dp(this, 12), 0, 0);
+        TextView t1 = quickBtn(a.stayLoggedIn ? "同步 / 刷新" : "登录并同步", U.onPrimary(), U.PRIMARY);
+        t1.setOnClickListener(v -> { M3.LastDialog.dismissAll(); pullOneAccount(a); });
+        r1.addView(t1, new LinearLayout.LayoutParams(0, -2, 1.2f));
+        TextView t2 = quickBtn("全部密钥", U.PRIMARY, U.CARD2);
+        t2.setOnClickListener(v -> {
+            M3.LastDialog.dismissAll();
+            if (pid.isEmpty()) { U.toast(this, "这个账号还没同步过"); return; }
+            AccountKeys.show(this, a);
+        });
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, -2, 1f);
+        l2.leftMargin = U.dp(this, 8);
+        r1.addView(t2, l2);
+        body.addView(r1);
+
+        LinearLayout r2 = U.row(this);
+        r2.setPadding(0, U.dp(this, 8), 0, 0);
+        TextView t3 = quickBtn("复制邮箱", U.TEXT2, U.CARD2);
+        t3.setOnClickListener(v -> { M3.LastDialog.dismissAll(); U.copy(this, a.email, "已复制邮箱"); });
+        r2.addView(t3, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView t4 = quickBtn("编辑账号", U.TEXT2, U.CARD2);
+        t4.setOnClickListener(v -> {
+            M3.LastDialog.dismissAll();
+            a.expanded = true;
+            a.tab = TAB_ACC_CFG;
+            App.saveAsync();
+            lastStructKey = null;
+            render();
+        });
+        LinearLayout.LayoutParams l4 = new LinearLayout.LayoutParams(0, -2, 1f);
+        l4.leftMargin = U.dp(this, 8);
+        r2.addView(t4, l4);
+        body.addView(r2);
+
+        M3.Sheet.build(this).title("这个账号").subtitle("长按快捷操作")
+                .scrollBody(body).actions(null, null, "关闭", null).show();
     }
 
     /* ---------- 账号卡片里的三个小页签 ---------- */
@@ -6708,7 +6829,7 @@ public class MainActivity extends Activity {
                         + "绿=可用，黄=受限（限流/额度/协议不同），红=失效。会自动适配 chat / responses / anthropic 协议。"},
                 {"三、视图", "「密钥」页顶部分段切换密钥 / 模型；筛选 chip 过滤状态；"
                         + "顶栏眼睛图标切换密钥明文 / 打码；排序图标循环切换可用率 / 延迟 / 名称。"},
-                {"四、导出", "底部「导出」页：选网关、勾选只要可用的，9 种格式点一下就能复制，"
+                {"四、导出", "底部「导出」页：选网关、勾选只要可用的，11 种格式分组排好，点一下就能复制，"
                         + "也可以存成文件，直接粘到 Claude Code / Codex / 各个脚本里。"}
         };
         LinearLayout box = U.col(this);

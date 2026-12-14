@@ -285,10 +285,22 @@ public class ModelList {
                            final View.OnClickListener onTest,
                            final boolean checked,
                            final View.OnClickListener onSelect) {
+        return row(act, it, open, q, isCurrentHit, onToggle, onTest, checked, onSelect, null);
+    }
+
+    /** 再加长按：onLong = 长按整行（null 时不响应长按） */
+    public static View row(final Activity act, final Item it, final boolean open,
+                           final String q, final boolean isCurrentHit,
+                           final View.OnClickListener onToggle,
+                           final View.OnClickListener onTest,
+                           final boolean checked,
+                           final View.OnClickListener onSelect,
+                           final View.OnLongClickListener onLong) {
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundResource(open ? R.drawable.bg_card_open : R.drawable.bg_card);
         card.setPadding(U.dp(act, 12), U.dp(act, 10), U.dp(act, 12), U.dp(act, 10));
+        if (onLong != null) card.setOnLongClickListener(onLong);
 
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);

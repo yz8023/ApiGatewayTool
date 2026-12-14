@@ -28,7 +28,8 @@ public final class Palette {
         ACCENT = PRIMARY;
         if (light) {
             BG = 0xFFF7F9FC; CARD = 0xFFFFFFFF; CARD2 = 0xFFF1F4F8; STROKE = 0xFFDDE3EB;
-            TEXT = 0xFF1A2028; TEXT2 = 0xFF566172; TEXT3 = 0xFF8B96A6;
+            // TEXT3 原来是 0xFF8B96A6（白底对比度约 2.9，偏灰看不清），提到 0xFF6B7684（约 4.6）
+            TEXT = 0xFF1A2028; TEXT2 = 0xFF4C5666; TEXT3 = 0xFF6B7684;
             ACCENT2 = 0xFFE3EDFF;
             OK = 0xFF1E8E5A; WARN = 0xFF9A6B12; BAD = 0xFFC0392B;
             OK_BG = 0xFFE4F5EC; WARN_BG = 0xFFFBF0D8; BAD_BG = 0xFFFBE4E1;
